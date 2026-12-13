@@ -12,6 +12,30 @@ from . import config, harness
 FILE = config.DATA_DIR.parent / "demands.json"
 _lock = threading.Lock()
 STRENGTH = ["强", "中", "弱"]
+# 证据档位：从弱到强。强度由最高档位决定，而不是由谁来「觉得」
+TIERS = ["抱怨", "凑合", "已付费", "已成交"]
+
+
+def tier_rank(t):
+    return TIERS.index(t) if t in TIERS else -1
+
+
+def auto_strength(sources):
+    """按来源的证据档位算强度；来源都没标档位时返回 None（不干预）。
+    已成交 → 强；两个以上来源达到「已付费」→ 强；一个「已付费」或有「凑合」→ 中；只有「抱怨」→ 弱。"""
+    ranks = [tier_rank(s.get("tier")) for s in sources if tier_rank(s.get("tier")) >= 0]
+    if not ranks:
+        return None
+    if max(ranks) >= 3 or sum(1 for r in ranks if r >= 2) >= 2:
+        return "强"
+    if max(ranks) >= 1:
+        return "中"
+    return "弱"
+
+
+def max_tier(sources):
+    r = max((tier_rank(s.get("tier")) for s in sources), default=-1)
+    return TIERS[r] if r >= 0 else ""
 STATUS = ["待验证", "验证中", "已验证", "放弃"]
 
 
@@ -31,14 +55,15 @@ def normalize(raw, old=None):
     for x in d.get("sources") or []:
         if isinstance(x, dict) and (_s(x.get("url")) or _s(x.get("title"))):
             sources.append({"title": _s(x.get("title")), "url": _s(x.get("url")), "platform": _s(x.get("platform")),
-                            "quote": _s(x.get("quote")), "verified": bool(x.get("verified"))})
+                            "quote": _s(x.get("quote")), "verified": bool(x.get("verified")),
+                            "tier": x.get("tier") if x.get("tier") in TIERS else ""})
     now = datetime.now().isoformat(timespec="minutes")
     return {
         "id": _s(d.get("id")) or (old or {}).get("id", ""),
         "title": _s(d.get("title")), "who": _s(d.get("who")), "problem": _s(d.get("problem")),
         "how_solved_today": _s(d.get("how_solved_today")), "gap": _s(d.get("gap")),
         "payer": _s(d.get("payer")), "willingness": _s(d.get("willingness")), "scale": _s(d.get("scale")),
-        "ai_approach": _s(d.get("ai_approach")),
+        "ai_approach": _s(d.get("ai_approach")), "paid_alternatives": _s(d.get("paid_alternatives")),
         "strength": d.get("strength") if d.get("strength") in STRENGTH else "弱",
         "status": d.get("status") if d.get("status") in STATUS else "待验证",
         "sources": sources, "tags": _list(d.get("tags"))[:6], "notes": _s(d.get("notes")),
@@ -88,6 +113,13 @@ def check(d, others=None, track=None):
         warns.append("标为「强」，但没有一条经过核对的原帖摘录")
     if not d["sources"]:
         warns.append("没有来源帖子，无法溯源")
+    top, auto = max_tier(d["sources"]), auto_strength(d["sources"])
+    if auto and STRENGTH.index(d["strength"]) < STRENGTH.index(auto):
+        add("must", f"强度标成「{d['strength']}」，但来源里最高的证据档位只是「{top}」，按档位只配得上「{auto}」；补上更高档位的证据，或降级", "strength")
+    if d["sources"] and not auto:
+        add("tip", "来源还没有标证据档位（抱怨 / 凑合 / 已付费 / 已成交），强度只能靠感觉；逐个来源标一下", "sources")
+    if d["strength"] != "弱" and not d.get("paid_alternatives"):
+        add("tip", "没写现有付费替代品和价格：有人已经在花钱买别的方案，才说明这件事值钱", "paid_alternatives")
     nourl = [s for s in d["sources"] if not s["url"]]
     if nourl:
         add("must", f"{len(nourl)} 个来源没有链接，别人无法核对", "sources")
@@ -116,7 +148,7 @@ def check(d, others=None, track=None):
             age = 0
         if age > 14:
             add("tip", f"跟踪数据已经 {age} 天没更新，趋势可能过时", "")
-    return {"verified_quotes": verified, "warnings": warns, "lint": lint}
+    return {"verified_quotes": verified, "warnings": warns, "lint": lint, "tier": top, "auto_strength": auto}
 
 
 def listing():

@@ -184,19 +184,19 @@ def _v_research(out, payload, tr=None):
     seen = {u.rstrip("/.,") for u in tr.get("_seen", set())}
     corpus, errs = tr.get("_corpus", ""), []
     for d in out["demands"]:
-        verified = 0
         for src in d["sources"]:
             if src["url"].rstrip("/.,") not in seen:
                 errs.append(f"来源链接 {src['url'][:70]} 不是你用工具实际读到的链接，不得编造或改写链接")
                 continue
             q = src["quote"].strip()
-            if q:
-                if harness.norm_text(q) in corpus:
-                    verified += 1
-                else:
-                    errs.append(f"「{d['title'][:18]}」的摘录不是工具返回内容里的原文：「{q[:30]}…」。quote 必须从工具返回的内容里逐字复制，不能改写、翻译或拼接；拿不准就留空")
-        if d["strength"] == "强" and (not verified or d["willingness"].strip() in ("", "无")):
-            errs.append(f"「{d['title'][:18]}」标为强，需要至少一条已核对的原文摘录和付费意愿证据，否则请降为中或弱")
+            ok = bool(q) and harness.norm_text(q) in corpus
+            if q and not ok:
+                errs.append(f"「{d['title'][:18]}」的摘录不是工具返回内容里的原文：「{q[:30]}…」。quote 必须从工具返回的内容里逐字复制，不能改写、翻译或拼接；拿不准就留空")
+            if src.get("tier") in ("已付费", "已成交") and not ok:
+                errs.append(f"「{d['title'][:18]}」有来源标了「{src['tier']}」，但没有逐字摘录能撑住；补上原文摘录，或把档位降为「凑合」或「抱怨」")
+        pa = (d.get("paid_alternatives") or "").strip()
+        if pa and not any(s["quote"].strip() and harness.norm_text(s["quote"]) in corpus for s in d["sources"]):
+            errs.append(f"「{d['title'][:18]}」写了付费替代品与价格，但没有逐字摘录能撑住；补上原文摘录，或把 paid_alternatives 留空")
     return errs[:5], []
 
 
@@ -216,8 +216,6 @@ def _v_clues(out, payload, tr=None):
                     verified += 1
                 else:
                     errs.append(f"「{d['title'][:18]}」的摘录不是线索原文：「{q[:30]}…」，必须逐字复制，拿不准就留空")
-        if d["strength"] == "强" and (not verified or d["willingness"].strip() in ("", "无")):
-            errs.append(f"「{d['title'][:18]}」标为强，需要一条逐字核对的原文摘录和付费意愿证据，否则请降为中或弱")
     return errs[:5], []
 
 
@@ -307,18 +305,22 @@ RESEARCH = {
               "2. 对最有价值的 2 到 4 个帖子，用 hn_thread / v2ex_thread 读完整讨论，弄清具体场景与现有解决办法；\n"
               "3. 归纳出 2 到 5 条需求。每条需求必须有 1 到 4 个真实来源，链接必须是你用工具实际读到的链接；每条至少一个来源要附 quote——"
               "从工具返回的内容里逐字复制的原文片段（不超过 80 字，不得改写、翻译或拼接，拿不准就留空）；\n"
-              "4. strength 的标准：强＝有明确付费主体，且帖子里出现付费意愿或已存在收费替代品；中＝问题被多处反复提及但缺少付费证据；弱＝偶发抱怨。没有证据就不要写强；\n"
-              "5. ai_approach 写「技术或智能体怎么满足它」的思路，这是你的推测，要具体到做什么、用哪类模型或工具；\n"
-              "6. 不要重复 existing 里已有的需求；不要把广告、纯新闻当需求；搜不到真实证据时宁可少给，也不要编造。\n"
+              "4. 先找「钱在哪」：对每条需求，优先查有没有人已经在为它花钱——付费竞品或服务的定价页、淘宝闲鱼与接单平台上的代做服务和标价、卖模板的店、竞品的差评区（它们缺什么）。"
+              "名称与价格只写来源原文里有的，写进 paid_alternatives，并让一条 quote 逐字复制自对应原文；查不到就留空，不要凭印象写价格；\n"
+              "5. 每个来源都要标证据档位 tier：抱怨＝只是在说麻烦；凑合＝说了自己用什么土办法或工具拼着解决；已付费＝原文里出现付费竞品、定价或有人说正在花钱（只说「我愿意付」是意愿不是付费，算凑合）；已成交＝有人说自己付了钱、收到了钱或下了单。"
+              "档位越高，quote 越必须是逐字原文——标「已付费」或「已成交」的来源没有逐字摘录会被退回；\n"
+              "strength 由系统按最高档位自动核定（已成交或两个以上已付费来源为强，一个已付费或有凑合为中，只有抱怨为弱），你照实标档位即可，不要拔高；\n"
+              "6. ai_approach 写「技术或智能体怎么满足它」的思路，这是你的推测，要具体到做什么、用哪类模型或工具；\n"
+              "7. 不要重复 existing 里已有的需求；不要把广告、纯新闻当需求；搜不到真实证据时宁可少给，也不要编造。\n"
               "输出 JSON：{\"summary\":\"调研概述，说清看了哪些地方、总体发现，不超过 140 字\",\"demands\":[{\"title\":\"一句话需求，不超过 30 字\",\"who\":\"谁、在什么场景\","
               "\"problem\":\"遇到了什么问题\",\"how_solved_today\":\"现在怎么解决，哪里不满意\",\"payer\":\"谁会付钱，不清楚写空\",\"willingness\":\"付费意愿证据，没有就写「无」\","
-              "\"scale\":\"规模或出现频次的线索\",\"gap\":\"现有方案的缺口\",\"ai_approach\":\"\",\"strength\":\"强|中|弱\","
-              "\"sources\":[{\"title\":\"帖子标题\",\"url\":\"\",\"platform\":\"Hacker News|GitHub|Stack Exchange|V2EX|Mastodon|DEV|Product Hunt\",\"quote\":\"逐字摘录或留空\"}],\"tags\":[\"\"]}]}",
+              "\"scale\":\"规模或出现频次的线索\",\"gap\":\"现有方案的缺口\",\"ai_approach\":\"\",\"paid_alternatives\":\"现有付费替代品与价格（原文里有才写）\",\"strength\":\"强|中|弱\","
+              "\"sources\":[{\"title\":\"帖子标题\",\"url\":\"\",\"platform\":\"Hacker News|GitHub|Stack Exchange|V2EX|Mastodon|DEV|Product Hunt\",\"tier\":\"抱怨|凑合|已付费|已成交\",\"quote\":\"逐字摘录或留空\"}],\"tags\":[\"\"]}]}",
     "prompt": lambda p: json.dumps(p, ensure_ascii=False),
     "schema": {"summary": "str", "demands": ("list", {
         "title": "str", "who": "str", "problem": "str", "how_solved_today": "str", "payer": "txt", "willingness": "txt", "scale": "txt", "gap": "str",
-        "ai_approach": "str", "strength": ("enum", ["强", "中", "弱"]),
-        "sources": ("list", {"title": "str", "url": "str", "platform": "str", "quote": "txt"}, 1, 5), "tags?": ("list", "str", 0, 6), "keywords?": ("list", "str", 0, 4)}, 1, 6)},
+        "ai_approach": "str", "paid_alternatives": "txt", "strength": ("enum", ["强", "中", "弱"]),
+        "sources": ("list", {"title": "str", "url": "str", "platform": "str", "tier": ("enum", ["抱怨", "凑合", "已付费", "已成交"]), "quote": "txt"}, 1, 5), "tags?": ("list", "str", 0, 6), "keywords?": ("list", "str", 0, 4)}, 1, 6)},
     "validators": [_v_research],
 }
 
@@ -489,14 +491,30 @@ CLUES["system"] = (
     "1. 只能依据 clues 里的原文，不得补充 clues 之外的事实、数字或来源；一条线索里没有明确需求就不要硬凑，demands 可以为空；\n"
     "2. 每条需求的 sources 只能来自 clues：title 用该线索的头一句话概括，platform 用线索给的平台名，url 只能用线索自带的链接，没有就留空，不要自己编；\n"
     "3. 每条来源的 quote 必须从该线索 text 里逐字复制（不超过 80 字，不得改写、翻译或拼接，拿不准就留空）；\n"
-    "4. strength 的标准：强＝有明确付费主体，且线索里出现付费意愿或已存在收费替代品；中＝问题清楚但缺少付费证据；弱＝偶发抱怨。单条线索最多只能到「中」；\n"
+    "4. 每个来源标证据档位 tier：抱怨＝只是在说麻烦；凑合＝说了自己用什么土办法或工具拼着解决；已付费＝线索原文里出现付费竞品、定价或有人说正在花钱（只说「我愿意付」是意愿不是付费，算凑合）；已成交＝有人说自己付了钱、收到了钱或下了单。"
+    "标「已付费」或「已成交」必须有逐字摘录。paid_alternatives 只写线索原文里出现的竞品与价格，没有就留空。strength 由系统按最高档位核定，你照实标档位即可；\n"
     "5. ai_approach 写「技术或智能体怎么满足它」的推测，要具体；\n"
     "6. 不要重复 existing 里已有的需求；广告、纯情绪宣泄不算需求。\n"
     "输出 JSON：{\"summary\":\"整理概述，说清看了几条线索、得到几条需求，不超过 120 字\",\"demands\":[{\"title\":\"一句话需求，不超过 30 字\",\"who\":\"谁、在什么场景\","
     "\"problem\":\"遇到了什么问题\",\"how_solved_today\":\"现在怎么解决，哪里不满意\",\"payer\":\"谁会付钱，不清楚写空\",\"willingness\":\"付费意愿证据，没有就写「无」\","
-    "\"scale\":\"规模或出现频次的线索\",\"gap\":\"现有方案的缺口\",\"ai_approach\":\"\",\"strength\":\"强|中|弱\","
-    "\"sources\":[{\"title\":\"\",\"url\":\"\",\"platform\":\"\",\"quote\":\"逐字摘录或留空\"}],\"tags\":[\"\"]}]}")
-CLUES["schema"] = dict(RESEARCH["schema"], demands=("list", RESEARCH["schema"]["demands"][1], 0, 6))
+    "\"scale\":\"规模或出现频次的线索\",\"gap\":\"现有方案的缺口\",\"ai_approach\":\"\",\"paid_alternatives\":\"\",\"strength\":\"强|中|弱\","
+    "\"sources\":[{\"title\":\"\",\"url\":\"\",\"platform\":\"\",\"tier\":\"抱怨|凑合|已付费|已成交\",\"quote\":\"逐字摘录或留空\"}],\"tags\":[\"\"]}]}")
+_cl_item = dict(RESEARCH["schema"]["demands"][1])
+_cl_item["sources"] = ("list", {"title": "str", "url": "txt", "platform": "str", "tier": ("enum", ["抱怨", "凑合", "已付费", "已成交"]), "quote": "txt"}, 1, 5)   # 线索可能没有链接，url 允许为空
+CLUES["schema"] = dict(RESEARCH["schema"], demands=("list", _cl_item, 0, 6))
+
+
+def _settle_strength(d, cap=None):
+    """强度由证据档位核定：高档位（已付费、已成交）没有逐字核对的摘录就降为「凑合」；再按最高档位算强度，cap 是上限（如单条线索最多到「中」）。"""
+    from . import demands
+    for src in d["sources"]:
+        if src.get("tier") in ("已付费", "已成交") and not src.get("verified"):
+            src["tier"] = "凑合"
+    auto = demands.auto_strength(d["sources"])
+    if auto:
+        if cap and demands.STRENGTH.index(auto) < demands.STRENGTH.index(cap):
+            auto = cap
+        d["strength"] = auto
 
 
 def extract_clues(clues, existing, on_step=None):
@@ -516,6 +534,7 @@ def extract_clues(clues, existing, on_step=None):
                 src["platform"], src["url"] = clues[0]["platform"], clues[0]["url"]
             else:
                 src["url"] = ""      # 没有摘录就无法确定出自哪条线索，宁可不挂链接
+        _settle_strength(d, cap="中" if len(clues) == 1 else None)
     return out, {"tools": [], "repairs": max(0, tr["attempts"] - 1), "tokens": tr["tokens"], "ms": tr["ms"]}
 
 
@@ -525,6 +544,7 @@ def research_demands(topic, existing, on_step=None):
     for d in out["demands"]:
         for src in d["sources"]:  # 记下哪些摘录确实是原文，界面上标「已核对」
             src["verified"] = bool(src["quote"].strip()) and harness.norm_text(src["quote"]) in corpus
+        _settle_strength(d)
     return out, {"tools": [c["name"] for c in tr["tool_calls"]], "repairs": max(0, tr["attempts"] - 1), "tokens": tr["tokens"], "ms": tr["ms"]}
 
 
