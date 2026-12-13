@@ -1,14 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="生产流挖掘平台 logo">
-<circle cx="190.1" cy="248.0" r="16.8" fill="#aa9dd3"/>
-<circle cx="362.8" cy="338.1" r="19.5" fill="#cd87b2"/>
-<circle cx="347.2" cy="139.5" r="20.5" fill="#c784b2"/>
-<circle cx="190.1" cy="418.3" r="23.4" fill="#9484c4"/>
-<circle cx="164.8" cy="96.9" r="24.9" fill="#8780c5"/>
-<circle cx="67.7" cy="269.2" r="26.6" fill="#6480d1"/>
-<circle cx="444.3" cy="242.8" r="29.4" fill="#d15b8a"/>
-<circle cx="347.2" cy="415.1" r="31.1" fill="#ae5b96"/>
-<circle cx="321.9" cy="93.7" r="32.6" fill="#a25797"/>
-<circle cx="164.8" cy="372.5" r="35.5" fill="#6258ae"/>
-<circle cx="149.2" cy="173.9" r="36.5" fill="#5956af"/>
-<circle cx="321.9" cy="264.0" r="39.2" fill="#923e86"/>
+<circle cx="197.0" cy="248.8" r="31.8" fill="#aa9dd3" fill-opacity="0.16"/>
+<circle cx="197.0" cy="248.8" r="16.8" fill="#aa9dd3"/>
+<circle cx="351.6" cy="329.5" r="37.1" fill="#cd87b2" fill-opacity="0.16"/>
+<circle cx="351.6" cy="329.5" r="19.5" fill="#cd87b2"/>
+<circle cx="337.6" cy="151.8" r="38.9" fill="#c784b2" fill-opacity="0.16"/>
+<circle cx="337.6" cy="151.8" r="20.5" fill="#c784b2"/>
+<circle cx="197.0" cy="401.2" r="44.4" fill="#9484c4" fill-opacity="0.16"/>
+<circle cx="197.0" cy="401.2" r="23.4" fill="#9484c4"/>
+<circle cx="174.4" cy="113.7" r="47.2" fill="#8780c5" fill-opacity="0.16"/>
+<circle cx="174.4" cy="113.7" r="24.9" fill="#8780c5"/>
+<circle cx="87.5" cy="267.8" r="50.6" fill="#6480d1" fill-opacity="0.16"/>
+<circle cx="87.5" cy="267.8" r="26.6" fill="#6480d1"/>
+<circle cx="424.5" cy="244.2" r="55.8" fill="#d15b8a" fill-opacity="0.16"/>
+<circle cx="424.5" cy="244.2" r="29.4" fill="#d15b8a"/>
+<circle cx="337.6" cy="398.3" r="59.2" fill="#ae5b96" fill-opacity="0.16"/>
+<circle cx="337.6" cy="398.3" r="31.1" fill="#ae5b96"/>
+<circle cx="315.0" cy="110.8" r="62.0" fill="#a25797" fill-opacity="0.16"/>
+<circle cx="315.0" cy="110.8" r="32.6" fill="#a25797"/>
+<circle cx="174.4" cy="360.2" r="67.5" fill="#6258ae" fill-opacity="0.16"/>
+<circle cx="174.4" cy="360.2" r="35.5" fill="#6258ae"/>
+<circle cx="160.4" cy="182.5" r="69.3" fill="#5956af" fill-opacity="0.16"/>
+<circle cx="160.4" cy="182.5" r="36.5" fill="#5956af"/>
+<circle cx="315.0" cy="263.2" r="74.6" fill="#923e86" fill-opacity="0.16"/>
+<circle cx="315.0" cy="263.2" r="39.2" fill="#923e86"/>
 </svg>
