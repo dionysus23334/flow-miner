@@ -311,7 +311,7 @@
       state.flows = d.flows; state.flTech = d.tech; state.flUsage = d.usage;
       if (selectId) { state.flSel = selectId; state.flFilterKey = "all"; }
       if (!state.flows.find((f) => f.id === state.flSel)) state.flSel = state.flows[0]?.id;
-      renderFlows();
+      renderFlows(); refreshCleanBtn();
     } catch (e) { $("#flDetail").innerHTML = `<div class="fl-empty">生产流库读取失败：${esc(e.message)}</div>`; }
   }
   const FL_TABS = [["diagram", "示意图"], ["money", "成本与价值"], ["biz", "变现与交付"], ["link", "需求与技术"], ["trial", "验证记录"], ["eval", "评估"]];
@@ -1335,6 +1335,33 @@
       });
     }
   }
+  /* 一键清理低质量生产流：质量分低于 90 的列出来，默认勾选没有任何验证记录的；删除前自动备份 */
+  async function refreshCleanBtn() {
+    try { const r = await api("/api/flows/cleanup"), b = $("#flClean"); b.hidden = !r.items.length; $("#flCleanT").textContent = `清理低质量 · ${r.items.length}`; b.title = `质量分低于 ${r.below} 的生产流`; } catch (e) { /* 按钮不显示即可 */ }
+  }
+  async function openCleanup() {
+    const M = $("#flModal"); M.hidden = false;
+    let r; try { r = await api("/api/flows/cleanup"); } catch (e) { toast("读取失败：" + e.message); M.hidden = true; return; }
+    if (!r.items.length) { M.hidden = true; toast(`没有质量分低于 ${r.below} 的生产流`); refreshCleanBtn(); return; }
+    M.innerHTML = `<div class="dlg"><div class="dlg-hd"><h3>清理低质量生产流</h3><button class="pill icon-only" data-x aria-label="关闭">${icon("close", 16)}</button></div>
+      <div class="dlg-bd"><p style="margin:0 0 12px;line-height:1.8;font-size:13.5px;color:var(--ink-2)">下面是质量分低于 ${r.below} 的生产流。没有任何验证记录的默认勾选；有记录、正在运行或平台自带的默认不勾，删除会连同它的验证记录一起丢掉。<b>删除前会自动备份一份数据。</b></p>
+        ${r.items.map((x) => `<label class="cand"><input type="checkbox" data-id="${esc(x.id)}" ${x.protected ? "" : "checked"}><div><h5>${esc(x.id)} ${esc(x.name || "（未命名）")} <span class="chip2 ${({ 优: "ca", 良: "cb", 中: "cc", 待改: "cc" })[x.grade]}">质量 ${x.score} · ${esc(x.grade)}</span> <span class="chip2">${esc(x.status)}</span></h5>
+          <p class="none-v" style="font-size:12.5px">必改 ${x.must} 条 · 建议 ${x.tip} 条${x.why ? `　<span style="color:var(--pink-ink)">${esc(x.why)}</span>` : ""}</p></div></label>`).join("")}</div>
+      <div class="dlg-ft"><span class="hint" id="clnHint"></span><button class="btn ghost sm" data-x>取消</button><button class="btn danger sm" id="clnGo">删除所选</button></div></div>`;
+    $$("[data-x]", M).forEach((b) => (b.onclick = requestClose));
+    const upd = () => { const n = $$("input:checked", M).length; $("#clnGo", M).textContent = n ? `删除所选 ${n} 条` : "删除所选"; $("#clnGo", M).disabled = !n; };
+    $$("input", M).forEach((c) => (c.onchange = upd)); upd();
+    $("#clnGo", M).onclick = async () => {
+      const ids = $$("input:checked", M).map((c) => c.dataset.id), prot = ids.filter((i) => r.items.find((x) => x.id === i)?.protected);
+      if (prot.length && !$("#clnGo", M).dataset.sure) { $("#clnGo", M).dataset.sure = "1"; $("#clnHint", M).style.color = "var(--pink-ink)"; $("#clnHint", M).textContent = `其中 ${prot.length} 条有验证记录或在运行，确定要删？再点一次确认`; return; }
+      const end = busy($("#clnGo", M), "清理中…");
+      try {
+        const out = await api("/api/flows/cleanup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+        closeModal(true); state.flSel = null; await loadFlows(); refreshCleanBtn(); toast(`已清理 ${out.deleted.length} 条，备份在 ${out.backup_dir}/${out.backup}`, 5000);
+      } catch (e) { end(); $("#clnHint", M).style.color = "var(--pink-ink)"; $("#clnHint", M).textContent = "清理失败：" + e.message; }
+    };
+  }
+  $("#flClean").onclick = openCleanup;
   $("#flNew").onclick = async () => { if (!state.flTech) await loadFlows(); openFlowEditor(null); };
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-flow]"); if (!b) return;

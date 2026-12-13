@@ -202,6 +202,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(weekly.build(period="month" if parse_qs(urlparse(self.path).query).get("period") == ["month"] else "week"))
         if path == "/api/todos":
             return self._json({"items": todos.build()})
+        if path == "/api/flows/cleanup":
+            return self._json({"below": flows.CLEAN_BELOW, "items": flows.cleanup_candidates()})
         if path == "/api/matrix":
             return self._json(matrix.build())
         if path == "/api/harness":
@@ -242,6 +244,11 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/demands":
             return self._json(demands.create(self._body()), 201)
+        if path == "/api/flows/cleanup":
+            ids = self._body().get("ids")
+            if not isinstance(ids, list):
+                raise ValueError("ids 必须是列表")
+            return self._json(flows.cleanup([str(i) for i in ids]))
         if path == "/api/jobs":
             body = self._body()
             while len(_jobs) > 30:                      # 只淘汰最老的「已结束」任务，进行中的不能丢

@@ -1057,3 +1057,6 @@ body.modal-open { overflow: hidden; }
 .rs-mode button.on { background: var(--card-solid); color: var(--ink); font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.16); }
 .cand.play { display: block; cursor: default; }
 .cand.play .play-ft { margin-top: 10px; }
+
+.head-r { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.head-r .btn[hidden] { display: none; }

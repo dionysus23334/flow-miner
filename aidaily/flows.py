@@ -473,3 +473,41 @@ def research_plays(topic, on_step=None):
                           "evidence": ev, "source": {"type": "plays", "ref": topic}}
     res["trace"] = trace
     return res
+
+
+CLEAN_BELOW = 90
+
+
+def cleanup_candidates():
+    """质量分低于 90 的生产流，以及各自的「删不删得起」信息：有验证记录、每日记录、已在运行或被设为系统自带的，默认受保护。"""
+    from . import dailylog, trials
+    tr = trials.load()
+    out = []
+    for f in listing()["flows"]:
+        q = f["eval"]["quality"]
+        if q["score"] >= CLEAN_BELOW:
+            continue
+        n_tr = sum(1 for t in tr if t["flow_id"] == f["id"])
+        n_dl = len(dailylog.load(f["id"]))
+        why = []
+        if n_tr or n_dl:
+            why.append(f"有 {n_tr} 条验证记录、{n_dl} 天每日记录，删除会一并丢掉")
+        if f["status"] in ("试运行", "稳定"):
+            why.append(f"状态是「{f['status']}」")
+        if (f.get("source") or {}).get("type") == "system":
+            why.append("平台自带的生产流")
+        out.append({"id": f["id"], "name": f["name"], "status": f["status"], "score": q["score"], "grade": q["grade"],
+                    "must": q["must"], "tip": q["tip"], "protected": bool(why), "why": "；".join(why)})
+    return sorted(out, key=lambda x: x["score"])
+
+
+def cleanup(ids):
+    """一键清理：先备份 data，再删除指定的、当前质量分仍低于 90 的生产流（分数在这一刻重算，防止界面上的旧数据误删）。"""
+    from . import backup
+    cands = {c["id"]: c for c in cleanup_candidates()}
+    todo = [i for i in (ids or []) if i in cands]
+    if not todo:
+        raise ValueError("没有可清理的生产流（可能已被修改，质量分已不低于 90）")
+    b = backup.make()
+    gone = [i for i in todo if delete(i)]
+    return {"deleted": gone, "backup": b["file"], "backup_dir": b["dir"]}
