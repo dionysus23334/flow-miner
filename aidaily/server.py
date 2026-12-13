@@ -38,6 +38,8 @@ def _run_job(jid, kind, body):
     try:
         if kind == "research":
             job["result"] = demands.research(body.get("topic"), step)
+        elif kind == "plays":
+            job["result"] = flows.research_plays(body.get("topic"), step)
         elif kind == "clues":
             job["result"] = demands.import_clues(body.get("clues"), step)
         elif kind == "track":
@@ -242,10 +244,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(demands.create(self._body()), 201)
         if path == "/api/jobs":
             body = self._body()
-            if len(_jobs) > 20:
-                _jobs.pop(next(iter(_jobs)))
+            while len(_jobs) > 30:                      # 只淘汰最老的「已结束」任务，进行中的不能丢
+                old = next((k for k, v in _jobs.items() if v["status"] != "running"), None)
+                if old is None:
+                    break
+                _jobs.pop(old)
             jid = uuid.uuid4().hex[:10]
-            _jobs[jid] = {"status": "running", "steps": [], "t0": time.time()}
+            _jobs[jid] = {"status": "running", "steps": [], "t0": time.time(), "kind": body.get("kind")}
             threading.Thread(target=_run_job, args=(jid, body.get("kind"), body), daemon=True).start()
             return self._json({"id": jid})
         if path == "/api/backups":

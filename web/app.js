@@ -324,7 +324,7 @@
     if (Q("sqFlows") && list.length && !list.some((f) => f.id === state.flSel)) state.flSel = list[0].id;
     $("#flList").innerHTML = list.map((f) => `<div class="fl-item ${f.id === state.flSel ? "on" : ""}" data-fl="${f.id}">
       <div class="id">${esc(f.id)}${f.draft ? " · 模型草稿" : ""}</div><h5>${esc(f.name || "（未命名）")}</h5>
-      <div class="fl-chips"><span class="chip2">${esc(f.status)}</span><span class="chip2 ${CONF[f.confidence]}">置信 ${f.confidence}</span>${f.eval.priority ? '<span class="chip2 rec">优先验证</span>' : f.eval.recommended ? '<span class="chip2 rec">推荐</span>' : ""}<span class="chip2" style="margin-left:auto">${Math.round(f.eval.completeness * 100)}%</span></div>
+      <div class="fl-chips"><span class="chip2">${esc(f.status)}</span><span class="chip2 ${CONF[f.confidence]}">置信 ${f.confidence}</span>${f.eval.priority ? '<span class="chip2 rec">优先验证</span>' : f.eval.recommended ? '<span class="chip2 rec">推荐</span>' : ""}<span class="chip2 ${f.eval.quality ? ({ 优: "ca", 良: "cb", 中: "cc", 待改: "cc" })[f.eval.quality.grade] : ""}" style="margin-left:auto" title="质量分 = 完整度 40% + 结构与账目体检 60%">${f.eval.quality ? "质量 " + f.eval.quality.score : Math.round(f.eval.completeness * 100) + "%"}</span></div>
       <div class="fl-prog"><i style="width:${f.eval.completeness * 100}%"></i></div></div>`).join("") || noMatch("sqFlows", "生产流");
     $$("#flList .fl-item").forEach((el) => (el.onclick = () => { state.flSel = el.dataset.fl; renderFlows(); }));
     revealSelected("#flList");
@@ -607,9 +607,9 @@
     if (!list.length && all.length) $("#dmList").innerHTML = noMatch("sqDemands", "需求");
     revealSelected("#dmList");
     const d = all.find((x) => x.id === state.dmSel), box = $("#dmDetail");
-    if (!d) { box.innerHTML = `<div class="fl-empty">需求库是空的。点右上角「需求调研」，让调研智能体去社区里看帖子、挖掘需求。</div>`; return; }
+    if (!d) { box.innerHTML = `<div class="fl-empty">需求库是空的。点右上角「需求调研」让智能体去社区里挖需求或找玩法，或用「导入线索」贴入你在 X、小红书上看到的原话。</div>`; return; }
     const tab = state.dmTab || "overview";
-    box.innerHTML = `<div class="fl-head"><div><div class="fl-chips"><span class="chip2">${esc(d.id)}</span><span class="chip2 ${STR_CLS[d.strength]}">强度 ${esc(d.strength)}</span><span class="chip2">${esc(d.status)}</span><span class="chip2 ${d.check.verified_quotes ? "ok" : "cc"}">${d.check.verified_quotes} 条原文摘录已核对</span>${d.origin?.type === "research" ? '<span class="chip2">调研得来</span>' : ""}</div>
+    box.innerHTML = `<div class="fl-head"><div><div class="fl-chips"><span class="chip2">${esc(d.id)}</span><span class="chip2 ${STR_CLS[d.strength]}">强度 ${esc(d.strength)}</span><span class="chip2">${esc(d.status)}</span><span class="chip2 ${d.check.verified_quotes ? "ok" : "cc"}">${d.check.verified_quotes} 条原文摘录已核对</span>${d.origin?.type === "research" ? '<span class="chip2">调研得来</span>' : d.origin?.type === "clues" ? '<span class="chip2">线索导入</span>' : ""}</div>
         <h3>${esc(d.title)}</h3><p>${esc(d.problem)}</p></div>
         <div class="fl-actions"><button class="btn sm" id="dmToFlow">设计生产流</button><button class="btn ghost sm" id="dmEdit">编辑</button><button class="btn ghost sm" id="dmDel">删除</button></div></div>
       <div class="fl-tabs">${DM_TABS.map(([k, n]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${n}${k === "track" && d.track ? ` <small>${TREND_ICON[d.track.trend]}</small>` : k === "sources" ? ` <small>${d.sources.length}</small>` : k === "solve" && d.flows.length ? ` <small>${d.flows.length}</small>` : ""}</button>`).join("")}</div>
@@ -645,7 +645,7 @@
   async function trackNow(d) {
     const M = $("#flModal"); M.hidden = false;
     M.innerHTML = progressHTML("更新需求跟踪", `正在统计「${d.title}」近 6 周的社区讨论量并查找新动态。通常 10–40 秒。`, "track");
-    try { await runJob({ kind: "track", id: d.id }, tickUI, jobStop()); closeModal(); state.dmTab = "track"; await loadDemands(d.id); toast("跟踪已更新"); }
+    try { await runJob({ kind: "track", id: d.id }, tickUI, jobStop(), { title: "更新需求跟踪 · " + d.id, args: { id: d.id } }); closeModal(); state.dmTab = "track"; await loadDemands(d.id); toast("跟踪已更新"); }
     catch (e) { if (e.message === "__aborted") return; M.innerHTML = `<div class="dlg sm"><div class="dlg-hd"><h3>更新失败</h3></div><div class="dlg-bd" style="color:var(--pink-ink)">${esc(e.message)}</div><div class="dlg-ft"><button class="btn sm" data-x>关闭</button></div></div>`; $("[data-x]", M).onclick = requestClose; }
   }
   document.addEventListener("click", async (e) => {
@@ -674,16 +674,35 @@
 
   const TOOL_LABEL = { hn_search: "搜索 Hacker News", hn_thread: "阅读 Hacker News 讨论", github_issues: "搜索 GitHub Issues", se_search: "搜索 Stack Exchange", v2ex_topics: "浏览 V2EX", v2ex_thread: "阅读 V2EX 帖子", mastodon_tag: "浏览 Mastodon 话题", devto_articles: "浏览 DEV 文章", devto_comments: "阅读 DEV 评论", producthunt_launches: "查看 Product Hunt 新品", read_page: "读取网页", search_platform: "检索平台数据", list_demands: "查看已有需求", list_flows: "查看已有生产流", repo_readme: "读取项目 README", get_repo: "核对项目事实" };
   const stepText = (m) => { const [n, ...rest] = String(m).split("｜"); return TOOL_LABEL[n] ? `${TOOL_LABEL[n]}${rest.join("") ? "：" + rest.join("｜") : ""}` : m; };
-  async function runJob(body, onTick, stop) {
+  /* 后台任务：登记在本机，关掉窗口或刷新页面后仍能在右下角找回结果 */
+  const BG = (() => {
+    const KEY = "aidaily-bgjobs", live = new Set(), state_ = {};
+    const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; } };
+    const save = (a) => localStorage.setItem(KEY, JSON.stringify(a.slice(-8)));
+    return {
+      live, load,
+      add(rec) { save([...load().filter((x) => x.id !== rec.id), rec]); BG.render(); },
+      del(id) { save(load().filter((x) => x.id !== id)); delete state_[id]; BG.render(); },
+      st: state_,
+    };
+  })();
+  async function runJob(body, onTick, stop, meta) {
     const { id } = await api("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 700));
-      if (stop && stop()) throw new Error("__aborted");
-      const j = await api(`/api/jobs/${id}`);
-      onTick(j);
-      if (j.status === "done") { if ($(".stages")) await new Promise((r) => setTimeout(r, 650)); return j.result; }
-      if (j.status === "error") throw new Error(j.error || "任务失败");
-    }
+    if (meta) BG.add({ id, kind: body.kind, title: meta.title, args: meta.args || {}, t0: Date.now() });
+    BG.live.add(id);
+    let fails = 0;
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 700));
+        if (stop && stop()) throw new Error("__aborted");
+        let j;
+        try { j = await api(`/api/jobs/${id}`); fails = 0; }
+        catch (e) { if (/not found|404/.test(e.message)) throw new Error("任务已丢失（服务可能重启过），请重新开始"); if (++fails >= 6) throw new Error("和服务的连接断了，任务可能仍在后台运行；稍后刷新页面可在右下角找回"); continue; }
+        onTick(j);
+        if (j.status === "done") { if ($(".stages")) await new Promise((r) => setTimeout(r, 650)); if (meta) BG.del(id); return j.result; }
+        if (j.status === "error") { if (meta) BG.del(id); throw new Error(j.error || "任务失败"); }
+      }
+    } finally { BG.live.delete(id); }
   }
   /* ---------- 阶段进度条：圆圈 + 连线，走完的打勾，当前的脉动，时间线显示已用 / 预计 ---------- */
   const STAGES = {
@@ -695,7 +714,7 @@
       cur: (j) => { const P = [/信源抓取完成|沿用已有/, /配图完成/, /中文增强：/, /事件聚合：/, /GitHub 技术池：/, /已写入/, /需求跟踪/]; let n = 0; P.forEach((r, i) => { if ((j.steps || []).some((s) => r.test(s.text || ""))) n = Math.max(n, i + 1); }); return Math.min(n, 6); } },
   };
   const STAGE_KIND = { track: "track", refresh: "refresh" };
-  const EXPECT = { research: 90, track: 30, demand_flow: 45, flow_draft: 40, flow_review: 25, refresh: 120, clues: 30 };
+  const EXPECT = { research: 90, plays: 90, track: 30, demand_flow: 45, flow_draft: 40, flow_review: 25, refresh: 120, clues: 30 };
   const stagesHTML = (kind) => { const S = STAGES[STAGE_KIND[kind] || "harness"];
     return `<div class="stages" data-kind="${kind}" data-t0="${Date.now()}"><div class="stg-row"><div class="stg-line"><i class="stg-fill"></i></div><ol>${S.labels.map((l, i) => `<li data-i="${i}"><b class="stg-c">${icon("check", 13)}</b><span>${l}</span></li>`).join("")}</ol></div>
       <div class="stg-time"><div class="stg-bar"><i></i></div><span class="stg-t">刚开始</span></div></div>`; };
@@ -721,7 +740,7 @@
     <div class="dlg-bd"><p class="pg-note">${esc(note)}</p>
       ${stagesHTML(kind)}<div class="pg-bar"><span class="spinner"></span><b id="pgElapsed" data-t0="${Date.now()}">已用 0 秒</b><span id="pgStats" class="muted"></span></div>
       <ol class="plog" id="pgSteps"></ol>
-      <p class="pg-foot">下面是智能体正在做的每一步，不会刷新重置。可以关闭窗口，任务会在后台继续。</p></div></div>`;
+      <p class="pg-foot">下面是智能体正在做的每一步，不会刷新重置。可以关闭窗口，任务会在后台继续，完成后在右下角「后台任务」里查看结果。</p></div></div>`;
   setInterval(() => { const e = $("#pgElapsed"); if (e) e.textContent = `已用 ${Math.round((Date.now() - +e.dataset.t0) / 1000)} 秒`; }, 1000);
   const KIND_LABEL = { phase: "开始", think: "思考", tool: "", check: "校验", repair: "修正", critic: "审稿", jsonreview: "JSON 复核", done: "完成", error: "出错", info: "" };
   function stepTitle(s) {
@@ -766,7 +785,7 @@
     M.innerHTML = progressHTML("设计生产流", `设计师智能体正在读懂「${d.title}」，盘点平台里可用的技术与模型，判断我们能满足它的哪一部分。通常 30–60 秒。`, "demand_flow");
     try {
       if (!state.flTech) await loadFlows();
-      const f = await runJob({ kind: "demand_flow", id: d.id }, tickUI, jobStop());
+      const f = await runJob({ kind: "demand_flow", id: d.id }, tickUI, jobStop(), { title: "设计生产流 · " + d.id, args: { id: d.id } });
       closeModal(); setView("flows"); openFlowEditor({ ...f, id: "" }, { draft: true, trace: f._trace });
     } catch (e) { if (e.message === "__aborted") return; M.innerHTML = `<div class="dlg sm"><div class="dlg-hd"><h3>设计失败</h3></div><div class="dlg-bd" style="color:var(--pink-ink)">${esc(e.message)}</div><div class="dlg-ft"><button class="btn sm" data-x>关闭</button></div></div>`; $("[data-x]", M).onclick = requestClose; }
   }
@@ -776,18 +795,29 @@
     const topics = ["独立开发者做副业时的变现与获客难题", "电商小团队的运营与客服自动化", "内容创作者做短视频的制作效率", "中小企业的文档、报表与数据整理", "开发者使用 AI 编程工具时反复遇到的问题"];
     M.innerHTML = `<div class="dlg sm" style="width:min(600px,100%)"><div class="dlg-hd"><h3>需求调研</h3><button class="pill icon-only" data-x aria-label="关闭">${icon("close", 16)}</button></div>
       <div class="dlg-bd" style="padding-bottom:12px"><p style="margin:0 0 12px;color:var(--ink-2);font-size:13.5px;line-height:1.8">写一个方向，调研智能体会去 Hacker News、GitHub Issues、Stack Exchange、V2EX、Mastodon、DEV、Product Hunt 看帖子，找出大家遇到了什么问题、现在怎么解决、有没有人愿意付费。每条结论都带原帖链接和逐字摘录，并经过核对。</p>
+        <div class="rs-mode" id="rsMode" role="tablist"><button type="button" data-m="demand" class="on">找需求</button><button type="button" data-m="plays">找玩法</button></div>
+        <p class="none-v" id="rsModeNote" style="margin:0 0 10px;font-size:12.5px;line-height:1.7">找需求：大家遇到了什么问题、有没有人愿意付钱。</p>
         <div class="fld"><label>调研方向</label><input id="rsTopic" placeholder="例如：小型电商团队的竞品监控与价格追踪"></div>
         <div class="topic-chips" style="margin-top:12px">${topics.map((t) => `<button type="button">${esc(t)}</button>`).join("")}</div></div>
       <div class="dlg-ft"><span class="hint">约 1–2 分钟</span><button class="btn ghost sm" data-x>取消</button><button class="btn sm" id="rsGo">开始调研</button></div></div>`;
     $$("[data-x]", M).forEach((b) => (b.onclick = requestClose));
     $$(".topic-chips button", M).forEach((b) => (b.onclick = () => { $("#rsTopic").value = b.textContent; $("#rsTopic").dispatchEvent(new Event("input", { bubbles: true })); $("#rsTopic").focus(); }));
     $("#rsTopic").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#rsGo").click(); });
+    $$("#rsMode button", M).forEach((b) => (b.onclick = () => {
+      $$("#rsMode button", M).forEach((x) => x.classList.toggle("on", x === b));
+      $("#rsModeNote", M).textContent = b.dataset.m === "plays" ? "找玩法：别人已经在做、并且有人付钱的 AI 生产流——产出什么、卖给谁、AI 和人各管哪一环。价格没有原文就不写。" : "找需求：大家遇到了什么问题、有没有人愿意付钱。";
+      $("#rsGo", M).textContent = b.dataset.m === "plays" ? "开始找玩法" : "开始调研";
+    }));
     $("#rsGo").onclick = async () => {
       const topic = $("#rsTopic").value.trim();
       if (topic.length < 2) { $("#rsTopic").focus(); return; }
       DR.drop("research"); busy($("#rsGo"), "开始中…");
-      M.innerHTML = progressHTML("调研进行中", `调研智能体正在查看「${topic}」相关的帖子与讨论，请稍候。`, "research");
-      try { showResearch(await runJob({ kind: "research", topic }, tickUI, jobStop()), topic); }
+      const plays = $("#rsMode .on", M)?.dataset.m === "plays";
+      M.innerHTML = progressHTML(plays ? "玩法调研进行中" : "调研进行中", plays ? `调研智能体正在找「${topic}」方向上已经有人做、有人付钱的 AI 生产流玩法，请稍候。` : `调研智能体正在查看「${topic}」相关的帖子与讨论，请稍候。`, plays ? "plays" : "research");
+      try {
+        if (plays) showPlays(await runJob({ kind: "plays", topic }, tickUI, jobStop(), { title: "玩法调研 · " + topic.slice(0, 16), args: { topic } }), topic);
+        else showResearch(await runJob({ kind: "research", topic }, tickUI, jobStop(), { title: "需求调研 · " + topic.slice(0, 16), args: { topic } }), topic);
+      }
       catch (e) { if (e.message === "__aborted") return; M.innerHTML = `<div class="dlg sm"><div class="dlg-hd"><h3>调研失败</h3></div><div class="dlg-bd" style="color:var(--pink-ink)">${esc(e.message)}</div><div class="dlg-ft"><button class="btn sm" data-x>关闭</button></div></div>`; $("[data-x]", M).onclick = requestClose; }
     };
     DR.attach(M, "research");
@@ -815,12 +845,33 @@
       if (!clues.length) { $("#clText").focus(); toast("先粘贴至少一条线索（每条不少于 10 个字）"); return; }
       DR.drop("clues"); busy($("#clGo"), "开始中…");
       M.innerHTML = progressHTML("整理线索", `智能体正在阅读你贴的 ${clues.length} 条线索，只在原文里整理需求，不会补充原文之外的内容。`, "clues");
-      try { showResearch(await runJob({ kind: "clues", clues }, tickUI, jobStop()), `导入的 ${clues.length} 条线索`); }
+      try { showResearch(await runJob({ kind: "clues", clues }, tickUI, jobStop(), { title: `整理 ${clues.length} 条线索`, args: { n: clues.length } }), `导入的 ${clues.length} 条线索`); }
       catch (e) { if (e.message === "__aborted") return; M.innerHTML = `<div class="dlg sm"><div class="dlg-hd"><h3>整理失败</h3></div><div class="dlg-bd" style="color:var(--pink-ink)">${esc(e.message)}</div><div class="dlg-ft"><button class="btn sm" data-x>关闭</button></div></div>`; $("[data-x]", M).onclick = requestClose; }
     };
     DR.attach(M, "clues");
   }
   $("#dmClues").onclick = openClues;
+  /* 玩法调研结果：每个玩法可一键存成「模型草稿」生产流（构想、置信 C），来源与原文摘录带进证据 */
+  function showPlays(res, topic) {
+    const M = $("#flModal"); M.hidden = false;
+    M.innerHTML = `<div class="dlg"><div class="dlg-hd"><h3>玩法调研 · ${esc(topic)}</h3><button class="pill icon-only" data-x aria-label="关闭">${icon("close", 16)}</button></div>
+      <div class="dlg-bd"><p style="margin:0 0 14px;line-height:1.85;color:var(--ink-2);font-size:13.5px">${esc(res.summary)}<br><span class="none-v">智能体做了 ${res.trace.tools.length} 次检索，校验修复 ${res.trace.repairs} 轮，用了 ${(res.trace.tokens.in + res.trace.tokens.out).toLocaleString()} tokens。玩法是别人的做法，不是我们的结论；存成草稿后请用「验证记录」自己验证。</span></p>
+        ${res.plays.map((p, i) => `<div class="cand play"><div><h5>${esc(p.name)}</h5><p>${esc(p.one_liner)}</p>
+          <p><b>怎么运转：</b>${esc(p.how_it_works)}</p><p><b>谁付钱：</b>${esc(p.who_pays) || "来源里没写"}　<b>价格线索：</b>${p.price_seen ? esc(p.price_seen) : '<span class="none-v">没有原文依据，不写</span>'}</p>
+          <p><b>AI 管：</b>${esc(p.ai_role)}　<b>人管：</b>${esc(p.human_role) || "—"}</p><p><b>风险与不可复制处：</b>${esc(p.risk) || "—"}</p><p><b>我们能借鉴：</b>${esc(p.steal)}</p>
+          <p><b>来源：</b>${p.sources.map((s) => `<a class="lk" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.platform)}${s.verified ? " ✓" : ""}</a>`).join(" ")}</p>
+          <div class="play-ft"><button class="btn sm" type="button" data-playsave="${i}">存为生产流草稿</button></div></div></div>`).join("")}</div>
+      <div class="dlg-ft"><span class="hint">✓ 表示原文摘录已逐字核对</span><button class="btn ghost sm" data-x>关闭</button></div></div>`;
+    $$("[data-x]", M).forEach((b) => (b.onclick = requestClose));
+    $$("[data-playsave]", M).forEach((b) => (b.onclick = async () => {
+      const end = busy(b, "保存中…");
+      try {
+        const f = await api("/api/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...res.plays[+b.dataset.playsave].flow_seed, draft: true }) });
+        state.flows = null; b.outerHTML = `<span class="chip2 ok">已存为 ${esc(f.id)}（模型草稿）</span> <a class="lk" style="cursor:pointer" data-playgo="${esc(f.id)}">去看 →</a>`;
+        $$("[data-playgo]", M).forEach((a) => (a.onclick = async () => { closeModal(true); state.flTab = "diagram"; setView("flows"); await loadFlows(a.dataset.playgo); }));
+      } catch (e) { end(); toast("保存失败：" + e.message, 4000); }
+    }));
+  }
   function showResearch(res, topic) {
     const M = $("#flModal");
     M.innerHTML = `<div class="dlg"><div class="dlg-hd"><h3>调研结果 · ${esc(topic)}</h3><button class="pill icon-only" data-x aria-label="关闭">${icon("close", 16)}</button></div>
@@ -833,8 +884,19 @@
       const picks = $$(".cand input:checked", M).map((c) => res.demands[+c.dataset.i]);
       if (!picks.length) { toast("还没有勾选需求"); return; }
       const btn = $("#rsSave"); btn.disabled = true; btn.textContent = "保存中…";
-      let first;
-      for (const d of picks) { const saved = await api("/api/demands", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) }); first = first || saved.id; }
+      let first, n = 0;
+      try {
+        for (const d of picks) {
+          const saved = await api("/api/demands", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+          first = first || saved.id; n++;
+          const box = $(`.cand input[data-i="${res.demands.indexOf(d)}"]`, M); if (box) { box.checked = false; box.disabled = true; }   // 已存的不再重复存
+        }
+      } catch (e) {
+        btn.disabled = false; btn.textContent = "保存所选";
+        toast(`${n ? `已存 ${n} 条，` : ""}第 ${n + 1} 条保存失败：${e.message}。已存的不会重复保存，可以再点一次`, 5000);
+        if (n) { state.demands = null; }
+        return;
+      }
       closeModal(); state.demands = null; setView("demands"); await loadDemands(first); toast(`已保存 ${picks.length} 条需求`);
     };
   }
@@ -932,7 +994,7 @@
   });
 
   /* ---------- AI 引擎运行记录 ---------- */
-  const TASK_NAME = { translate: "翻译摘要", brief: "当日综述", cluster_events: "事件归并", analyse_repos: "项目分析", draft_flow: "生产流起草", review_flow: "生产流评审", research_demands: "需求调研", flow_from_demand: "需求设计生产流", demand_keywords: "需求检索词", demand_signal: "需求信号判断", extract_clues: "线索整理" };
+  const TASK_NAME = { translate: "翻译摘要", brief: "当日综述", cluster_events: "事件归并", analyse_repos: "项目分析", draft_flow: "生产流起草", review_flow: "生产流评审", research_demands: "需求调研", flow_from_demand: "需求设计生产流", demand_keywords: "需求检索词", demand_signal: "需求信号判断", extract_clues: "线索整理", research_plays: "玩法调研" };
   const AGENT_NAME = { editor: "编辑", analyst: "分析师", designer: "设计师", reviewer: "评审", researcher: "调研员" };
   const stepHTML = (s) => `<li class="ps ${s.status || "ok"} k-${s.kind}"><i class="dot"></i><div class="pb"><div class="pt"><b>${esc(stepTitle(s))}</b><span class="pa">${esc(stepArgs(s))}</span><em class="pm">${s.dur != null ? (s.dur / 1000).toFixed(1) + " 秒" : "+" + (s.t ?? 0) + " 秒"}</em></div><div class="ps-sum">${esc(s.summary || "")}</div>${s.errors && s.errors.length ? `<ul class="ps-err">${s.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}</div></li>`;
   function peekRun(r) {
@@ -974,19 +1036,25 @@
     M.innerHTML = progressHTML("AI 评审", `评审智能体正在对照《项目公约》检查「${f.name}」，必要时会去核实依赖项目的许可证与相关资料。通常 5–20 秒。`, "flow_review");
     $$("[data-x]", M).forEach((b) => (b.onclick = requestClose));
     try {
-      const r = await runJob({ kind: "flow_review", id: f.id }, tickUI, jobStop());
-      const ul = (a) => (a.length ? `<ul class="bul">${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="none-v">无</span>');
-      M.innerHTML = `<div class="dlg"><div class="dlg-hd"><h3>AI 评审 · ${esc(f.id)}</h3><button class="pill icon-only" data-x aria-label="关闭">${icon("close", 16)}</button></div>
-        <div class="dlg-bd"><div class="fl-chips" style="margin-bottom:10px"><span class="chip2 ${r.verdict === "可推进" ? "ca" : r.verdict === "需补强" ? "cb" : "cc"}">${esc(r.verdict)}</span><span class="chip2">${esc(f.name)}</span></div>
-          <p style="margin:0 0 14px;line-height:1.85">${esc(r.summary)}</p>
-          <div class="fl-grid"><div class="fl-sec"><h4>优点</h4>${ul(r.strengths)}</div><div class="fl-sec"><h4>风险</h4>${ul(r.risks)}</div><div class="fl-sec"><h4>改进建议</h4>${ul(r.suggestions)}</div><div class="fl-sec"><h4>还需要向现实验证的问题</h4>${ul(r.questions)}</div></div></div>
-        <div class="dlg-ft"><span class="hint">这是模型意见，不是事实。${r._trace?.tools?.length ? "评审时查阅了：" + esc([...new Set(r._trace.tools)].join("、")) + "。" : ""}</span><button class="btn sm" data-x>知道了</button></div></div>`;
-      $$("[data-x]", M).forEach((b) => (b.onclick = requestClose));
+      const r = await runJob({ kind: "flow_review", id: f.id }, tickUI, jobStop(), { title: "AI 评审 · " + f.id, args: { id: f.id, name: f.name } });
+      showReview(f, r);
     } catch (e) {
+      if (e.message === "__aborted") return;
       M.innerHTML = `<div class="dlg sm"><div class="dlg-hd"><h3>评审失败</h3></div><div class="dlg-bd" style="color:var(--pink-ink)">${esc(e.message)}</div><div class="dlg-ft"><button class="btn sm" data-x>关闭</button></div></div>`;
       $$("[data-x]", M).forEach((b) => (b.onclick = requestClose));
     }
   }
+  function showReview(f, r) {
+    const M = $("#flModal"); M.hidden = false;
+    const ul = (a) => (a.length ? `<ul class="bul">${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="none-v">无</span>');
+    M.innerHTML = `<div class="dlg"><div class="dlg-hd"><h3>AI 评审 · ${esc(f.id)}</h3><button class="pill icon-only" data-x aria-label="关闭">${icon("close", 16)}</button></div>
+      <div class="dlg-bd"><div class="fl-chips" style="margin-bottom:10px"><span class="chip2 ${r.verdict === "可推进" ? "ca" : r.verdict === "需补强" ? "cb" : "cc"}">${esc(r.verdict)}</span><span class="chip2">${esc(f.name)}</span></div>
+        <p style="margin:0 0 14px;line-height:1.85">${esc(r.summary)}</p>
+        <div class="fl-grid"><div class="fl-sec"><h4>优点</h4>${ul(r.strengths)}</div><div class="fl-sec"><h4>风险</h4>${ul(r.risks)}</div><div class="fl-sec"><h4>改进建议</h4>${ul(r.suggestions)}</div><div class="fl-sec"><h4>还需要向现实验证的问题</h4>${ul(r.questions)}</div></div></div>
+      <div class="dlg-ft"><span class="hint">这是模型意见，不是事实。${r._trace?.tools?.length ? "评审时查阅了：" + esc([...new Set(r._trace.tools)].join("、")) + "。" : ""}</span><button class="btn sm" data-x>知道了</button></div></div>`;
+    $$("[data-x]", M).forEach((b) => (b.onclick = requestClose));
+  }
+
 
   /* 自绘确认框 */
   function confirmDelete(f) {
@@ -1064,6 +1132,7 @@
     if (!keep && M.dataset.dk) DR.drop(M.dataset.dk);
     M.hidden = true; M.innerHTML = ""; delete M.dataset.dirty; delete M.dataset.draft; delete M.dataset.dk; delete M.dataset.restored; M._dr = null;
   };
+
   function requestClose() {
     const M = $("#flModal"); if (M.hidden) return;
     if (M.dataset.dirty === "1" && M.dataset.dk) {              // 有改动：不直接丢，也不直接关，让用户选
@@ -1077,6 +1146,53 @@
     }
     closeModal(true);                                           // 没有改动：关掉即可，已有的旧草稿原样保留
   }
+
+  /* ---------- 后台任务托盘（右下角） ---------- */
+  const BG_DONE = {
+    research: (r, a) => showResearch(r, a.topic || ""),
+    clues: (r, a) => showResearch(r, `导入的 ${a.n || ""} 条线索`),
+    plays: (r, a) => showPlays(r, a.topic || ""),
+    track: async (r, a) => { state.dmTab = "track"; setView("demands"); await loadDemands(a.id); toast("跟踪已更新"); },
+    demand_flow: async (r) => { if (!state.flTech) await loadFlows(); setView("flows"); openFlowEditor({ ...r, id: "" }, { draft: true, trace: r._trace }); },
+    flow_review: (r, a) => showReview({ id: a.id, name: a.name || a.id }, r),
+  };
+  BG.render = function () {
+    let box = $("#bgTray");
+    const items = BG.load().filter((x) => !BG.live.has(x.id));
+    if (!items.length) { box?.remove(); return; }
+    const sig = JSON.stringify(items.map((x) => [x.id, (BG.st[x.id] || {}).status])) + Math.floor(Date.now() / 5000);
+    if (box && box.dataset.sig === sig) return;
+    if (!box) { box = document.createElement("div"); box.id = "bgTray"; document.body.appendChild(box); box.addEventListener("click", bgClick); }
+    const ST = BG.st, nrun = items.filter((x) => !ST[x.id] || ST[x.id].status === "running").length;
+    box.innerHTML = `<div class="bg-hd">${nrun ? '<span class="spinner"></span>' : icon("check", 14)}<b>后台任务</b><small>${nrun ? `${nrun} 个进行中` : "已完成，等你查看"}</small></div>` + items.map((x) => {
+      const s = ST[x.id] || { status: "running" }, sec = Math.round((Date.now() - x.t0) / 1000);
+      const last = (s.steps || []).slice(-1)[0], hint = last ? stepText(last.text || last.name || "") : "";
+      return `<div class="bg-row ${s.status}"><div class="bg-t"><b>${esc(x.title)}</b><span>${s.status === "done" ? "已完成" : s.status === "error" ? "失败：" + esc(s.error || "") : `进行中 · 已用 ${sec} 秒${hint ? " · " + esc(hint.slice(0, 28)) : ""}`}</span></div>${s.status === "done" ? `<button class="btn sm" data-bgopen="${x.id}">查看结果</button>` : ""}${s.status !== "running" ? `<button class="btn ghost sm" data-bgdrop="${x.id}">知道了</button>` : ""}</div>`;
+    }).join("");
+    box.dataset.sig = sig;
+  };
+  function bgClick(e) {
+    const o = e.target.closest("[data-bgopen]"), d = e.target.closest("[data-bgdrop]");
+    if (d) BG.del(d.dataset.bgdrop);
+    if (o) {
+      const rec = BG.load().find((x) => x.id === o.dataset.bgopen), s = BG.st[o.dataset.bgopen];
+      if (!rec || !s) return;
+      if (!$("#flModal").hidden) { toast("请先关闭当前打开的窗口，再查看结果"); return; }
+      Promise.resolve().then(() => BG_DONE[rec.kind]?.(s.result, rec.args || {})).then(() => BG.del(rec.id)).catch((err) => toast("打开结果失败：" + err.message + "（任务记录仍保留，可再点一次）", 4500));
+    }
+  }
+  async function bgPoll() {
+    for (const x of BG.load()) {
+      if (BG.live.has(x.id)) continue;
+      const prev = BG.st[x.id];
+      if (prev && prev.status !== "running") continue;
+      try { const j = await api(`/api/jobs/${x.id}`); const was = prev && prev.status; BG.st[x.id] = j; if (j.status !== "running" && was !== j.status) { BG.render(); if (j.status === "done") toast(`${x.title} 已完成，点右下角查看`); } }
+      catch (e) { if (/not found|404/.test(e.message)) { BG.del(x.id); toast(`${x.title} 的任务已丢失（服务重启过），请重新开始`); } }
+    }
+    BG.render();
+  }
+  setInterval(bgPoll, 2500); setInterval(() => { if ($("#bgTray")) BG.render(); }, 5000);
+  setTimeout(bgPoll, 800);
   const jobStop = (() => { let seq = 0; return () => { const t = ++seq; return () => t !== seq || $("#flModal").hidden || !$("#pgSteps"); }; })();
   (() => {
     const M = $("#flModal"); let downOnBackdrop = false;

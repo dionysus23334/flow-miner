@@ -322,6 +322,45 @@ RESEARCH = {
     "validators": [_v_research],
 }
 
+def _v_plays(out, payload, tr=None):
+    """玩法调研：来源链接必须是工具读到的、摘录必须逐字出现；写了价格或收入就必须有已核对的摘录撑着。"""
+    tr = tr or {}
+    errs, _ = _v_research({"demands": [{"title": p["name"], "sources": p["sources"], "strength": "弱", "willingness": ""} for p in out["plays"]]}, payload, tr)
+    corpus = tr.get("_corpus", "")
+    for p in out["plays"]:
+        if p["price_seen"].strip() and not any(s["quote"].strip() and harness.norm_text(s["quote"]) in corpus for s in p["sources"]):
+            errs.append(f"「{p['name'][:16]}」写了价格或收入线索，但没有一条逐字摘录能撑住；请补上原文摘录，或把 price_seen 留空")
+    return errs[:5], []
+
+
+PLAYS = dict(RESEARCH)
+PLAYS.update({
+    "name": "research_plays", "max_tokens": 5200, "max_steps": 12, "validators": [_v_plays],
+    "system": "任务：围绕给定主题，到真实的社区里找「别人已经在做、并且有人付钱」的 AI 生产流玩法——用智能体或模型批量产出某种东西，再卖给明确的付费方。\n"
+              "做法：\n"
+              "1. 用 3 到 6 次搜索，找 Show HN、Product Hunt 新品、DEV 文章、Mastodon 话题、GitHub 项目里「我做了一个……，每月收入/定价……」「我们用 AI 自动化了……」这类帖子；\n"
+              "2. 读完整讨论或页面，弄清：产出什么、给谁、怎么收费、AI 在哪一步、人在哪一步；\n"
+              "3. 归纳出 2 到 4 个玩法。每个玩法必须有 1 到 4 个真实来源，链接必须是你用工具实际读到的；价格、收入、用户数这类说法只有在来源里有原文时才能写进 price_seen，并且至少一条 quote 要逐字复制自工具返回内容（不超过 80 字，不得改写、翻译或拼接）；拿不准就把 price_seen 留空；\n"
+              "4. steal 写「我们能借鉴什么」：哪一环可以搬到我们的生产流里，哪一环不能（比如依赖作者的个人流量）；\n"
+              "5. 不要把广告、融资新闻当玩法；宁可少给，也不要编造价格或收入。\n"
+              "输出 JSON：{\"summary\":\"调研概述，不超过 140 字\",\"plays\":[{\"name\":\"玩法名，不超过 24 字\",\"one_liner\":\"一句话：产出什么、卖给谁\",\"how_it_works\":\"怎么运转，分步写\","
+              "\"who_pays\":\"谁付钱\",\"price_seen\":\"来源里出现的价格或收入线索，没有就留空\",\"ai_role\":\"AI 负责的环节\",\"human_role\":\"人负责的环节\",\"risk\":\"这个玩法的风险或不可复制处\",\"steal\":\"我们能借鉴什么\","
+              "\"sources\":[{\"title\":\"帖子标题\",\"url\":\"\",\"platform\":\"Hacker News|GitHub|DEV|Mastodon|Product Hunt|V2EX\",\"quote\":\"逐字摘录或留空\"}]}]}",
+    "schema": {"summary": "str", "plays": ("list", {
+        "name": "str", "one_liner": "str", "how_it_works": "str", "who_pays": "str", "price_seen": "txt", "ai_role": "str", "human_role": "txt", "risk": "txt", "steal": "str",
+        "sources": ("list", {"title": "str", "url": "str", "platform": "str", "quote": "txt"}, 1, 5)}, 1, 5)},
+})
+
+
+def research_plays(topic, existing, on_step=None):
+    out, tr = harness.run(PLAYS, {"topic": topic, "existing": existing}, on_step)
+    corpus = tr.get("_corpus", "")
+    for p in out["plays"]:
+        for src in p["sources"]:
+            src["verified"] = bool(src["quote"].strip()) and harness.norm_text(src["quote"]) in corpus
+    return out, {"tools": [c["name"] for c in tr["tool_calls"]], "repairs": max(0, tr["attempts"] - 1), "tokens": tr["tokens"], "ms": tr["ms"]}
+
+
 FLOW_FROM_DEMAND = dict(FLOW_DRAFT)
 FLOW_FROM_DEMAND.update({
     "name": "flow_from_demand", "max_tokens": 4500, "max_steps": 6,

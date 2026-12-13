@@ -453,3 +453,23 @@ def draft_from_demand(did, on_step=None):
     f.update({"status": "构想", "confidence": "C", "demand_links": [did], "evidence": [], "draft": True, "source": {"type": "demand", "ref": did}})
     f["_trace"] = trace
     return f
+
+
+def research_plays(topic, on_step=None):
+    """玩法调研：找别人已经在做、有人付钱的 AI 生产流玩法；每个玩法附一份可直接打开编辑的生产流草稿（构想、置信 C，不入库）。"""
+    from . import ai_tasks
+    topic = _s(topic)
+    if len(topic) < 2:
+        raise RuntimeError("请先写一个调研主题或方向（至少 2 个字）")
+    res, trace = ai_tasks.research_plays(topic, [{"id": f["id"], "name": f["name"]} for f in load()], on_step)
+    for p in res["plays"]:
+        ev = [{"note": ("来源：" + s["title"] + ("；原文：" + s["quote"] if s.get("verified") else "")).strip("；"), "url": s["url"]} for s in p["sources"]]
+        agents = [{"role": "AI 环节", "kind": "模型", "job": p["ai_role"], "model": "", "fallback": "", "handoff": "", "review_by": ""}]
+        if p["human_role"].strip():
+            agents.append({"role": "人工环节", "kind": "人工", "job": p["human_role"], "model": "人工", "fallback": "", "handoff": "", "review_by": ""})
+        p["flow_seed"] = {"name": p["name"], "one_liner": p["one_liner"], "status": "构想", "confidence": "C", "agents": agents,
+                          "monetization": {"payer": p["who_pays"], "model": "", "price_note": p["price_seen"], "alternatives": ""},
+                          "productization": {"difficulty": None, "blockers": [p["risk"]] if p["risk"].strip() else []},
+                          "evidence": ev, "source": {"type": "plays", "ref": topic}}
+    res["trace"] = trace
+    return res
