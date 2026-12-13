@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="logo" width="120" height="120">
+
 <h1>Flow Miner</h1>
 
 <h3>Mine information gaps from AI news and GitHub trends, then validate whether they can make money.</h3>

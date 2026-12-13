@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="logo" width="120" height="120">
+
 <h1>生产流挖掘平台</h1>
 
 <h3>从 AI 资讯和 GitHub 新项目里，挖出值得做的需求，并验证它能不能赚钱。</h3>
