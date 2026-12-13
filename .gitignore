@@ -1,0 +1,7 @@
+.env
+__pycache__/
+logs/
+.versions/
+data/
+exports/
+.DS_Store

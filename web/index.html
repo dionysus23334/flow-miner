@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>生产流挖掘平台</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="aura" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <div id="loader" class="loader">
+    <canvas id="loaderCube"></canvas>
+    <p id="loaderText" class="loader-text">正在汇集今日 AI 动态</p>
+  </div>
+
+  <header class="mbar">
+    <button class="pill icon-only" id="menuBtn" aria-label="打开导航"><span data-icon="menu"></span></button>
+    <span class="mbar-title" id="mbarTitle">总览</span>
+    <span class="mbar-date" id="mbarDate"></span>
+  </header>
+
+  <div class="shell">
+    <aside class="side" id="side">
+      <div class="brand">
+        <canvas id="logoCube" width="34" height="34"></canvas>
+        <div><span class="brand-name">生产流挖掘平台</span><span class="brand-sub">AI Daily Brief</span></div>
+      </div>
+
+      <nav class="nav" id="tabs" role="tablist" aria-label="主导航">
+        <button data-view="overview" role="tab" title="总览"><span data-icon="overview"></span><span class="nl">总览</span></button>
+        <button data-view="events" role="tab" title="事件"><span data-icon="events"></span><span class="nl">事件</span></button>
+        <button data-view="gallery" role="tab" title="画廊"><span data-icon="gallery"></span><span class="nl">画廊</span></button>
+        <button data-view="github" role="tab" title="技术池"><span data-icon="github"></span><span class="nl">技术池</span></button>
+        <button data-view="demands" role="tab" title="需求"><span data-icon="demands"></span><span class="nl">需求</span></button>
+        <button data-view="flows" role="tab" title="生产流"><span data-icon="flows"></span><span class="nl">生产流</span></button>
+        <button data-view="matrix" role="tab" title="匹配"><span data-icon="matrix"></span><span class="nl">匹配</span></button>
+        <button data-view="data" role="tab" title="数据"><span data-icon="data"></span><span class="nl">数据</span></button>
+        <button data-view="feed" role="tab" title="资讯"><span data-icon="feed"></span><span class="nl">资讯</span></button>
+        <button data-view="sources" role="tab" title="信源"><span data-icon="sources"></span><span class="nl">信源</span></button>
+      </nav>
+
+      <div class="side-dates">
+        <div class="side-title">往期</div>
+        <div id="dateList" class="date-list"></div>
+      </div>
+
+      <div class="side-foot">
+        <button class="side-act" id="refreshBtn" title="立即抓取最新资讯"><span data-icon="refresh"></span><span class="nl">刷新</span></button>
+        <div class="menu" id="exportMenu">
+          <button class="side-act" data-menu><span data-icon="download"></span><span class="nl">导出</span></button>
+          <div class="menu-pop">
+            <a data-fmt="pdf"><b>PDF</b><small>排好版的阅读稿</small></a>
+            <a data-fmt="html"><b>HTML</b><small>单文件网页</small></a>
+            <a data-fmt="md"><b>Markdown</b><small>便于再编辑</small></a>
+            <a data-fmt="json"><b>JSON</b><small>完整结构化数据</small></a>
+          </div>
+        </div>
+        <button class="side-act" id="themeBtn" title="切换明暗"><span data-icon="moon"></span><span class="nl">明暗</span></button>
+        <button class="side-act side-toggle" id="sideToggle" title="收起侧边栏 ( [ )"><span data-icon="panel"></span><span class="nl" id="sideToggleLbl">收起</span></button>
+      </div>
+    </aside>
+
+    <div class="content">
+      <main id="app" class="stage" hidden>
+        <div class="dateline" id="dateline"></div>
+        <div class="rangebar" id="rangeBar"></div>
+
+        <section class="view" id="v-overview"></section>
+
+        <section class="view" id="v-events">
+          <div class="view-head"><h2>事件</h2><span class="muted" id="eventsInfo"></span></div>
+          <div id="events" class="events"></div>
+          <div id="eventsPager" class="pager"></div>
+        </section>
+
+        <section class="view" id="v-gallery">
+          <div class="view-head"><h2>画廊</h2><span class="muted" id="galleryInfo"></span></div>
+          <div id="gallery" class="gallery"></div>
+          <div id="galleryPager" class="pager"></div>
+        </section>
+
+        <section class="view" id="v-github">
+          <div class="view-head"><h2>GitHub 技术池</h2><span class="muted" id="ghInfo"></span></div>
+          <details class="gh-logic">
+            <summary>这些项目是怎么找到的？</summary>
+            <ol>
+              <li><b>今日趋势、本周趋势：</b>读取 GitHub 官方趋势页（github.com/trending）。趋势页由 GitHub 按近期星数增长排序，每次只有十几个项目。</li>
+              <li><b>新项目：</b>调用 GitHub 公开搜索接口，找「近 7 天内创建、星数已超过 80」的仓库，按星数从高到低取前 15 个，用来发现还没上趋势榜的新苗子。</li>
+              <li><b>合并与折算：</b>三路按仓库名去重；把今日增星、本周增星 ÷ 7、新项目总星 ÷ 7 折成「日均新增星数」，取其中最大值排序；含成人等不适宜关键词的仓库会被过滤。</li>
+              <li><b>补充事实字段：</b>用仓库接口读取许可证、话题、创建时间（有缓存）。是否 AI 相关则按名称、描述、话题里的关键词判断。</li>
+              <li><b>变现思路：</b>由模型只依据上面这些字段推测，给出潜力档位和风险；它不会去读源码，也不知道真实收入，只作选题参考。</li>
+              <li><b>持续跟踪：</b>每次生成都会保存当天快照，之后可以看到上榜天数、连续上榜、排名变化、星数走势，以及增星是否在加速。</li>
+            </ol>
+          </details>
+          <p class="gh-track" id="ghTrack"></p>
+          <div class="gh-bar"><div id="ghFilters" class="filters"></div><div id="ghSort" class="seg"></div></div>
+          <div id="ghGrid" class="gh-grid"></div>
+          <div id="ghPager" class="pager"></div>
+          <p class="gh-note">「变现思路」由模型依据仓库描述、语言、话题和许可证推测，只作选题参考，不构成商业建议；商用前请核对许可证条款、竞品和合规要求。</p>
+        </section>
+
+        <section class="view" id="v-demands">
+          <div class="view-head">
+            <div class="head-l"><h2>需求库</h2><div class="seg" id="dmFilter"></div></div>
+            <div class="head-r"><button class="btn ghost" id="dmNew"><span data-icon="plus"></span>新建需求</button><button class="btn" id="dmResearch"><span data-icon="search"></span>需求调研</button></div>
+          </div>
+          <div class="selector" id="dmList"></div>
+          <article class="fl-detail" id="dmDetail"></article>
+        </section>
+
+        <section class="view" id="v-flows">
+          <div class="view-head">
+            <div class="head-l"><h2>生产流库</h2><div class="seg" id="flFilter"></div></div>
+            <button class="btn" id="flNew"><span data-icon="plus"></span>新建生产流</button>
+          </div>
+          <div class="selector" id="flList"></div>
+          <article class="fl-detail" id="flDetail"></article>
+        </section>
+
+        <section class="view" id="v-matrix">
+          <div class="view-head"><div class="head-l"><h2>匹配矩阵</h2></div><span class="muted">市场要什么 · 我们有什么 · 我们实际能提供什么</span></div>
+          <p class="digest" id="mxText" style="margin:0 0 16px"></p>
+          <div id="mxTable"></div>
+          <div id="mxOrphans"></div>
+        </section>
+
+        <section class="view" id="v-data">
+          <div class="view-head"><div class="head-l"><h2>数据</h2><div class="seg" id="dataTabs"><button data-t="news" class="on">资讯</button><button data-t="gh">技术池</button><button data-t="wk">周报</button></div></div><span class="muted" id="dataNote"></span></div>
+          <div class="data-grid" id="dataGrid"></div>
+          <div class="data-grid" id="dataGridGh" hidden></div>
+          <div class="weekly" id="dataWeekly" hidden></div>
+        </section>
+
+        <section class="view" id="v-feed">
+          <div class="view-head">
+            <h2>资讯</h2>
+            <label class="search"><span data-icon="search"></span><input id="q" placeholder="搜索标题、摘要、机构…" /></label>
+          </div>
+          <div id="filters" class="filters"></div>
+          <div id="feed" class="feed"></div>
+          <div id="feedPager" class="pager"></div>
+        </section>
+
+        <section class="view" id="v-sources">
+          <div class="view-head"><h2>信源与说明</h2><span class="muted" id="srcHealth"></span></div>
+          <div id="sources"></div>
+          <ul id="notes" class="notes"></ul>
+          <div class="view-head" style="margin-top:34px"><div class="head-l"><h2>AI 引擎</h2></div><span class="muted" id="engInfo"></span></div>
+          <div id="engine"></div>
+          <div class="view-head" style="margin-top:34px"><div class="head-l"><h2>数据备份</h2></div></div>
+          <div id="backupBox"></div>
+        </section>
+      </main>
+
+      <section id="empty" class="empty" hidden>
+        <h2>还没有报告</h2>
+        <p>点击侧边栏的「刷新」，抓取第一期。</p>
+      </section>
+    </div>
+  </div>
+
+  <div id="scrim" class="scrim"></div>
+  <aside id="reader" class="reader" aria-hidden="true">
+    <div class="reader-bar">
+      <button class="pill icon-only" id="prevBtn" title="上一条 (←)"><span data-icon="left"></span></button>
+      <button class="pill icon-only" id="nextBtn" title="下一条 (→)"><span data-icon="right"></span></button>
+      <span class="grow"></span>
+      <button class="pill icon-only" id="fontBtn" title="字号"><span data-icon="type"></span></button>
+      <button class="pill icon-only" id="closeBtn" title="关闭 (Esc)"><span data-icon="close"></span></button>
+    </div>
+    <article id="readerBody" class="reader-body"></article>
+  </aside>
+  <aside id="peek" class="reader peek" aria-hidden="true">
+    <div class="reader-bar"><span class="grow"></span><button class="pill icon-only" id="peekClose" title="关闭 (Esc)"><span data-icon="close"></span></button></div>
+    <article id="peekBody" class="reader-body"></article>
+  </aside>
+  <div class="modal" id="flModal" hidden></div>
+  <div id="toast" class="toast"></div>
+
+  <script src="cube.js"></script>
+  <script src="icons.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
