@@ -985,3 +985,56 @@ body.modal-open { overflow: hidden; }
 .sq-hide { display: none !important; }
 .sq-none { margin-top: 12px; }
 .view-head .head-l { flex-wrap: wrap; }
+
+/* 草稿恢复条与按钮上的「有草稿」小点 */
+.draft-resume { margin: 4px 24px 6px; padding: 10px 14px; border-radius: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: color-mix(in srgb, var(--pink) 20%, transparent); border: 1px solid var(--line); font-size: 13px; flex: none; }
+.draft-resume .ic { color: var(--pink-ink); flex: none; }
+.draft-resume span { margin-right: auto; min-width: 0; }
+.has-draft::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--pink-ink); vertical-align: middle; }
+@media (max-width: 720px) { .draft-resume { margin: 4px 14px 6px; } }
+
+/* 阶段进度条 */
+.stages { margin: 2px 0 14px; }
+.stg-row { position: relative; padding: 4px 0 0; }
+.stg-line { position: absolute; left: 10%; right: 10%; top: 15px; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
+.stg-fill { display: block; height: 100%; width: 0; background: var(--c1); transition: width 0.6s var(--ease); }
+.stages ol { position: relative; list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; }
+.stages li { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); text-align: center; line-height: 1.35; }
+.stg-c { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--card-solid); border: 2px solid color-mix(in srgb, var(--ink) 18%, transparent); color: transparent; transition: background 0.3s, border-color 0.3s, color 0.3s; }
+.stages li.done .stg-c { background: var(--c1); border-color: var(--c1); color: #fff; }
+.stages li.done { color: var(--ink-2); }
+.stages li.cur .stg-c { border-color: var(--c1); animation: pulse 1.1s ease-in-out infinite; }
+.stages li.cur { color: var(--ink); font-weight: 600; }
+.stages li.err .stg-c { border-color: var(--pink-ink); background: color-mix(in srgb, var(--pink) 40%, var(--card-solid)); }
+.stg-time { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.stg-bar { flex: 1; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.stg-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--c1), var(--c2)); transition: width 0.9s linear; }
+.stg-t { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#loaderStages { width: min(560px, 88vw); margin-top: 18px; }
+#loaderStages:empty { display: none; }
+@media (max-width: 720px) { .stages li { font-size: 10.5px; } .stg-t { white-space: normal; } }
+/* 按钮点击反馈：按下缩一下，忙碌时显示转圈并禁用 */
+.btn:active:not(:disabled), .pill:active:not(:disabled), .side-act:active { transform: scale(0.95); }
+.btn.busy { opacity: 0.85; cursor: progress; }
+.btn.busy .spinner { border-color: color-mix(in srgb, var(--paper) 35%, transparent); border-top-color: var(--paper); }
+
+/* 质量体检 */
+.lint { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.lint li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); font-size: 13px; line-height: 1.6; }
+.lint li i { width: 8px; height: 8px; border-radius: 50%; background: var(--c4); }
+.lint li.must i { background: var(--pink-ink); }
+.lint li.must { border-color: color-mix(in srgb, var(--pink) 55%, var(--line)); }
+.lint li b { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
+.lint li span { overflow-wrap: anywhere; }
+.lint .btn { height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 720px) { .lint li { grid-template-columns: 10px minmax(0, 1fr); } .lint .btn { grid-column: 2; justify-self: start; } }
+
+/* 总览：今天该做什么 */
+.todo { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.todo li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 12px; font-size: 13.5px; line-height: 1.6; }
+.todo li i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.todo li.l0 i, .todo li.l1 i { background: var(--pink-ink); }
+.todo li.l2 i { background: var(--c4); }
+.todo li span { overflow-wrap: anywhere; }
+.todo .btn { height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 720px) { .todo li { grid-template-columns: 10px minmax(0, 1fr); } .todo .btn { grid-column: 2; justify-self: start; } }

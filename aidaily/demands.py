@@ -65,17 +65,58 @@ def load():
         return _read()
 
 
-def check(d):
-    """需求自身的可信度提示：强度要有证据支撑。"""
+def _grams(t):
+    t = re.sub(r"\s+", "", t.lower())
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def similar(a, b):
+    """两条需求标题的字面相似度（二字片段的重合比例），用来提醒可能重复。"""
+    ga, gb = _grams(a), _grams(b)
+    return len(ga & gb) / len(ga | gb) if ga and gb else 0.0
+
+
+def check(d, others=None, track=None):
+    """需求自身的可信度提示：强度要有证据支撑。lint 给出可点击去修改的具体问题（field 对应编辑器里的字段）。"""
     verified = sum(1 for s in d["sources"] if s["verified"])
-    warns = []
+    warns, lint = [], []
+    def add(sev, text, field):
+        lint.append({"sev": sev, "text": text, "field": field})
     if d["strength"] == "强" and not (d["willingness"] and d["willingness"] != "无"):
         warns.append("标为「强」，但没有写付费意愿证据")
     if d["strength"] == "强" and not verified:
         warns.append("标为「强」，但没有一条经过核对的原帖摘录")
     if not d["sources"]:
         warns.append("没有来源帖子，无法溯源")
-    return {"verified_quotes": verified, "warnings": warns}
+    nourl = [s for s in d["sources"] if not s["url"]]
+    if nourl:
+        add("must", f"{len(nourl)} 个来源没有链接，别人无法核对", "sources")
+    if d["sources"] and not verified and d["strength"] != "弱":
+        add("tip", "没有一条逐字核对的原文摘录；把帖子里的原话复制进「摘录」，保存时会自动核对", "sources")
+    if len(d["sources"]) == 1 and d["strength"] != "弱":
+        add("tip", "只有 1 个来源，「" + d["strength"] + "」可能被高估；再找一个独立来源，或降为「弱」", "sources")
+    if d["strength"] != "弱" and not d["payer"]:
+        add("tip", "没写付费主体：谁会为此付钱？写不出来通常说明它还不是生意", "payer")
+    if not d["how_solved_today"]:
+        add("tip", "没写「现在怎么解决」：没有现状就看不出替代方案和切换成本", "how_solved_today")
+    if not d["gap"]:
+        add("tip", "没写「现有方案的缺口」：这是我们能不能做出差异的关键", "gap")
+    if len(d["title"]) < 8:
+        add("tip", "一句话需求太短，写清「谁 + 什么场景 + 什么问题」", "title")
+    dup = [o for o in (others or []) if o["id"] != d["id"] and similar(d["title"], o["title"]) >= 0.45]
+    if dup:
+        add("tip", "和 " + "、".join(f"{o['id']}（{o['title'][:14]}）" for o in dup[:2]) + " 很像，考虑合并", "title")
+    if track is None and d["status"] != "放弃" and d["strength"] != "弱":
+        add("tip", "还没有做过需求跟踪：点「更新跟踪」看看社区里这件事是升温还是降温", "")
+    elif track:
+        from datetime import date
+        try:
+            age = (date.today() - date.fromisoformat(track["date"])).days
+        except Exception:  # noqa: BLE001
+            age = 0
+        if age > 14:
+            add("tip", f"跟踪数据已经 {age} 天没更新，趋势可能过时", "")
+    return {"verified_quotes": verified, "warnings": warns, "lint": lint}
 
 
 def listing():
@@ -83,13 +124,17 @@ def listing():
     from . import demand_track
     fl = flows.load()
     out = []
-    for d in load():
+    items = load()
+    for d in items:
         linked = [{"id": f["id"], "name": f["name"], "confidence": f["confidence"], "status": f["status"]} for f in fl if d["id"] in f["demand_links"]]
-        out.append(dict(d, flows=linked, check=check(d), track=demand_track.summary_for(d['id'])))
+        tr = demand_track.summary_for(d['id'])
+        out.append(dict(d, flows=linked, check=check(d, items, tr), track=tr))
     return {"demands": out}
 
 
 def create(raw):
+    if not _s((raw or {}).get("title")):
+        raise ValueError("需求必须写一句话标题")
     with _lock:
         items = _read()
         nums = [int(x["id"][2:]) for x in items if x["id"].startswith("D-") and x["id"][2:].isdigit()]
@@ -101,6 +146,8 @@ def create(raw):
 
 
 def update(did, raw):
+    if not _s((raw or {}).get("title")):
+        raise ValueError("需求必须写一句话标题")
     with _lock:
         items = _read()
         for i, old in enumerate(items):
@@ -133,4 +180,28 @@ def research(topic, on_step=None):
         d["origin"] = {"type": "research", "topic": topic}
         d["dup_of"] = next((t for t in seen_titles if t and (t in d["title"] or d["title"] in t)), "")
     res["trace"] = trace
+    return res
+
+
+_PLATFORMS = ("X（推特）", "小红书", "微信群或朋友圈", "访谈或客户对话", "其他")
+
+
+def import_clues(clues, on_step=None):
+    """手动导入线索：X、小红书等需要登录的平台不自动抓取，由使用者复制原文贴进来，智能体只在这些原文里整理需求（不入库，由使用者挑选保存）。"""
+    from . import ai_tasks
+    clean = []
+    for c in (clues or [])[:12]:
+        text = _s(c.get("text"))[:2000]
+        if len(text) >= 10:
+            plat = _s(c.get("platform"))[:20]
+            clean.append({"platform": plat if plat in _PLATFORMS else "其他", "url": _s(c.get("url"))[:300], "text": text})
+    if not clean:
+        raise RuntimeError("请先粘贴至少一条线索（每条不少于 10 个字）")
+    res, trace = ai_tasks.extract_clues(clean, [{"id": d["id"], "title": d["title"]} for d in load()], on_step)
+    seen = [d["title"] for d in load()]
+    for d in res["demands"]:
+        d["origin"] = {"type": "clues", "count": len(clean)}
+        d["dup_of"] = next((t for t in seen if t and (t in d["title"] or d["title"] in t)), "")
+    res["trace"] = trace
+    res["clue_count"] = len(clean)
     return res

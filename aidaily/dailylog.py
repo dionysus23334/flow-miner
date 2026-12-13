@@ -80,6 +80,9 @@ def load(flow_id):
 
 def upsert(raw):
     e = normalize(raw)
+    from . import flows
+    if not any(f["id"] == e["flow_id"] for f in flows.load()):
+        raise ValueError(f"生产流 {e['flow_id']} 不存在")
     with _lock:
         items = _read()
         live = {t["id"] for t in trials.load(e["flow_id"])}

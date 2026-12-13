@@ -12,6 +12,7 @@
   <div id="loader" class="loader">
     <canvas id="loaderCube"></canvas>
     <p id="loaderText" class="loader-text">正在汇集今日 AI 动态</p>
+    <div id="loaderStages"></div>
   </div>
 
   <header class="mbar">
@@ -103,7 +104,7 @@
         <section class="view" id="v-demands">
           <div class="view-head">
             <div class="head-l"><h2>需求库</h2><div class="seg" id="dmFilter"></div></div>
-            <div class="head-r"><button class="btn ghost" id="dmNew"><span data-icon="plus"></span>新建需求</button><button class="btn" id="dmResearch"><span data-icon="search"></span>需求调研</button></div>
+            <div class="head-r"><button class="btn ghost" id="dmNew"><span data-icon="plus"></span>新建需求</button><button class="btn ghost" id="dmClues"><span data-icon="draft"></span>导入线索</button><button class="btn" id="dmResearch"><span data-icon="search"></span>需求调研</button></div>
           </div>
           <div class="selector" id="dmList"></div>
           <article class="fl-detail" id="dmDetail"></article>

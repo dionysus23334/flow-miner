@@ -2,6 +2,7 @@
 
 字段与评级规则以《项目公约》第三章为准。数据存放在 data/flows.json（数据资产，不进版本快照）。
 """
+import re
 import json
 import threading
 from datetime import datetime
@@ -101,6 +102,70 @@ def _tech_index():
     return {x["full_name"].lower(): x for x in (r.get("github") or {}).get("repos", [])}
 
 
+def lint(f, total_cost, completeness):
+    """质量体检：只看结构和账目是否自洽，全部由规则算出，不经过模型。
+    must＝不改就不可信；tip＝建议改。tab 对应编辑器的分页，方便一键跳过去改。"""
+    out = []
+    def add(sev, cat, text, tab):
+        out.append({"sev": sev, "cat": cat, "text": text, "tab": tab})
+    ag, c, m, v, o = f["agents"], f["cost"], f["monetization"], f["value"], f["output"]
+    roles = [a["role"] for a in ag if a["role"]]
+    # —— 编排：交接、验收、兜底
+    dup = sorted({r for r in roles if roles.count(r) > 1})
+    if dup:
+        add("must", "编排", f"角色名重复：{'、'.join(dup)}，示意图和验收关系会混淆", 1)
+    for i, a in enumerate(ag):
+        if i < len(ag) - 1 and not a["handoff"]:
+            add("must", "编排", f"「{a['role'] or '未命名角色'}」没写交接物，下一个角色不知道拿到什么", 1)
+        if a["review_by"] and a["review_by"] not in roles:
+            add("must", "编排", f"「{a['role']}」的验收者「{a['review_by']}」不在编排里，没有这个角色", 1)
+        if a["review_by"]:
+            rv = next((x for x in ag if x["role"] == a["review_by"]), None)
+            if rv and rv["kind"] == "模型" and a["kind"] == "模型" and rv["model"] and rv["model"].strip().lower() == a["model"].strip().lower():
+                add("tip", "编排", f"「{a['role']}」与验收者「{rv['role']}」用的是同一个模型（{a['model']}），容易自说自话，建议换模型或加程序校验", 1)
+    if ag and not ag[-1]["handoff"] and len(ag) >= 1:
+        add("tip", "编排", f"最后一个角色「{ag[-1]['role']}」没写交付物（它交给客户的是什么）", 1)
+    nofb = [a["role"] for a in ag if a["kind"] == "模型" and not a["fallback"]]
+    if nofb:
+        add("tip", "编排", f"模型环节没写失败兜底：{'、'.join(nofb[:4])}{'等' if len(nofb) > 4 else ''}", 1)
+    if len(ag) >= 3 and all(a["kind"] == "模型" for a in ag):
+        add("tip", "编排", "全部环节都是模型。抓取、去重、格式检查这类确定性工作改用程序，更便宜也更稳", 1)
+    if o["acceptance"] and not re.search(r"\d", o["acceptance"]):
+        add("must", "验收", "输出的验收标准里没有任何数字，无法判断「合格」（例如：抽检 10 条，错误率 ≤ 5%）", 1)
+    # —— 账目
+    price = m.get("price_per_month")
+    if c["per_run"] == 0 and any(a["kind"] == "模型" for a in ag):
+        add("tip", "账目", "单次成本填了 0，但编排里有模型环节", 2)
+    if c["per_run"] is not None and c["runs_per_month"] is None:
+        add("tip", "账目", "没写每月运行次数，月度成本算不出来", 2)
+    if c["assumption"] and not re.search(r"\d", c["assumption"]):
+        add("tip", "账目", "成本假设里没有数字（几个对象、每次多少 tokens、多少次），别人无法复算", 2)
+    if price is not None and total_cost is not None:
+        if price < total_cost:
+            add("must", "账目", f"报价（¥{price:g}/月）低于月度成本（¥{total_cost:g}），卖一份亏一份", 3)
+        elif price > 0 and (price - total_cost) / price < 0.5:
+            add("tip", "账目", f"毛利只有 {round((price - total_cost) / price * 100)}%，低于 50%，扣掉获客与售后基本不赚钱", 3)
+    if price is not None and v["monthly"] is not None and v["monthly"] < price:
+        add("tip", "账目", "估算的客户月度价值低于报价，客户很难觉得值", 2)
+    # —— 证据与置信度
+    if f["confidence"] in ("A", "B") and not f["evidence"]:
+        add("must", "证据", f"置信度是 {f['confidence']}，但没有任何证据；没有证据只能是 C", 4)
+    nourl = [e for e in f["evidence"] if not (e.get("url") or "").strip()]
+    if nourl:
+        add("tip", "证据", f"{len(nourl)} 条证据没有链接，别人无法核对", 4)
+    if not f["efficiency"].get("human_touch") or not f["efficiency"].get("first_pass_rate"):
+        add("tip", "证据", "效率指标缺人工介入率或一次通过率，试运行后用实测值补上", 4)
+    # —— 基本
+    ol = len(f["one_liner"])
+    if f["one_liner"] and (ol < 10 or ol > 70):
+        add("tip", "基本", f"一句话说明 {ol} 个字，建议 10–70 字，说清「谁的什么问题被怎样解决」", 0)
+    must = sum(1 for x in out if x["sev"] == "must")
+    tip = len(out) - must
+    score = round(40 * completeness + max(0, 60 - 12 * must - 4 * tip))
+    grade = "优" if score >= 85 else "良" if score >= 70 else "中" if score >= 50 else "待改"
+    return out, {"score": score, "grade": grade, "must": must, "tip": tip}
+
+
 def evaluate(f, tech=None, dem=None):
     tech = _tech_index() if tech is None else tech
     if dem is None:
@@ -177,7 +242,8 @@ def evaluate(f, tech=None, dem=None):
         gaps.append("已停用")
     strong = any(x["strength"] == "强" for x in found)
     priority = bool(strong and f["confidence"] in ("A", "B") and p["difficulty"] and p["difficulty"] <= 3 and not blocking and f["status"] != "停用")
-    return {"demand_info": demand_info, "priority": priority, "completeness": completeness, "missing": missing, "monthly_cost": monthly_cost, "human_cost": human_cost, "total_cost": total_cost, "roi": roi,
+    lint_items, quality = lint(f, total_cost, completeness)
+    return {"lint": lint_items, "quality": quality, "demand_info": demand_info, "priority": priority, "completeness": completeness, "missing": missing, "monthly_cost": monthly_cost, "human_cost": human_cost, "total_cost": total_cost, "roi": roi,
             "warnings": warnings, "recommended": not gaps, "gaps": gaps}
 
 
@@ -287,6 +353,8 @@ def _usage():
 
 
 def create(raw):
+    if not isinstance((raw or {}).get("name"), str) or not raw["name"].strip():
+        raise ValueError("生产流必须有名称")
     with _lock:
         data = _read() or {"flows": []}
         flows = data["flows"]
@@ -299,6 +367,8 @@ def create(raw):
 
 
 def update(fid, raw):
+    if not str((raw or {}).get("name") or "").strip():
+        raise ValueError("生产流必须有名称")
     with _lock:
         flows = (_read() or {"flows": []})["flows"]
         for i, old in enumerate(flows):
@@ -326,7 +396,7 @@ def delete(fid):
 
 # ---------------- AI 起草 ----------------
 
-def draft(seed):
+def draft(seed, on_step=None):
     key = llm.api_key()
     if not key:
         raise RuntimeError("未配置 DEEPSEEK_API_KEY，无法起草")
@@ -349,7 +419,7 @@ def draft(seed):
         ref = text[:40]
         prompt = "请把下面这个想法设计成一条生产流：\n" + text
     from . import ai_tasks
-    out = ai_tasks.draft_flow(prompt)
+    out = ai_tasks.draft_flow(prompt, on_step)
     trace = out.pop("_trace", {})
     f = normalize(out)
     # 初稿的底线：不得自称有证据、有需求挂靠，置信度只能是 C
@@ -359,13 +429,13 @@ def draft(seed):
     return f
 
 
-def review(fid):
+def review(fid, on_step=None):
     """让评审智能体评审一条生产流（模型意见，不改动数据）。"""
     from . import ai_tasks
     f = next((x for x in load() if x["id"] == fid), None)
     if not f:
         return None
-    return ai_tasks.review_flow(f)
+    return ai_tasks.review_flow(f, on_step)
 
 
 def draft_from_demand(did, on_step=None):

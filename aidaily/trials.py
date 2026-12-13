@@ -78,6 +78,9 @@ def add(raw):
     t = normalize(raw)
     if not t["flow_id"]:
         raise ValueError("缺少生产流编号")
+    from . import flows
+    if not any(f["id"] == t["flow_id"] for f in flows.load()):
+        raise ValueError(f"生产流 {t['flow_id']} 不存在")
     with _lock:
         items = _read()
         nums = [int(x["id"][2:]) for x in items if x["id"].startswith("T-") and x["id"][2:].isdigit()]

@@ -2,8 +2,9 @@
 
 只用公开、无需密钥的数据源：
   Hacker News（Algolia 搜索：帖子、评论、整条讨论）· GitHub Issues（按反应数排序，看功能诉求）·
-  Stack Exchange（高票问题）· V2EX（热门/最新/节点主题与回复）。
-Reddit 对自动访问返回 403，没有接入。每个工具返回的内容都带原帖链接，引擎据此核对调研结论里的来源与原文摘录。
+  Stack Exchange（高票问题）· V2EX（热门/最新/节点主题与回复）· Mastodon（公开话题标签，类似推特的短帖）·
+  DEV（开发者文章与评论）· Product Hunt（新品发布，看已经有人做了什么）· Hacker News 的 Ask HN / Show HN。
+Reddit 对自动访问返回 403；X（推特）与小红书需要登录且有反爬，不做自动抓取——这两处的线索请用「导入线索」手动粘贴（见需求库）。每个工具返回的内容都带原帖链接，引擎据此核对调研结论里的来源与原文摘录。
 """
 import json
 import subprocess
@@ -32,12 +33,13 @@ def _t(html, n):
 
 
 @harness.tool("hn_search", "在 Hacker News 搜索帖子或评论，了解人们遇到的问题。找抱怨与求助时可搜「I wish」「how do you」「alternative to」「frustrating」加主题词。",
-              {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["story", "comment"], "description": "story 帖子（默认）或 comment 评论"},
+              {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["story", "comment", "ask", "show"], "description": "story 帖子（默认）、comment 评论、ask 即 Ask HN 求助帖、show 即 Show HN 作品"},
                "sort": {"type": "string", "enum": ["relevance", "date"]}}, ["query"])
 def hn_search(query, kind="story", sort="relevance"):
+    tag = {"ask": "ask_hn", "show": "show_hn"}.get(kind)
     kind = "comment" if kind == "comment" else "story"
     ep = "search_by_date" if sort == "date" else "search"
-    d = _get(f"https://hn.algolia.com/api/v1/{ep}?query={quote(query)}&tags={kind}&hitsPerPage=8")
+    d = _get(f"https://hn.algolia.com/api/v1/{ep}?query={quote(query)}&tags={tag or kind}&hitsPerPage=8")
     out = []
     for h in d.get("hits", []):
         row = {"链接": f"https://news.ycombinator.com/item?id={h['objectID']}", "时间": (h.get("created_at") or "")[:10], "分数": h.get("points")}
@@ -94,3 +96,59 @@ def v2ex_thread(topic_id):
     except Exception:  # noqa: BLE001
         reps = []
     return {"链接": t.get("url"), "标题": t.get("title"), "内容": _t(t.get("content"), 500), "回复": [_t(r.get("content"), 260) for r in reps]}
+
+
+def _d(v):
+    """日期转 YYYY-MM-DD：接受 datetime 或 RSS 日期字符串。"""
+    if not v:
+        return ""
+    if hasattr(v, "strftime"):
+        return v.strftime("%Y-%m-%d")
+    d = fetch.parse_date(v)
+    return d.strftime("%Y-%m-%d") if d else str(v)[:10]
+
+
+def _feed(url):
+    """取 RSS/Atom，返回条目列表；失败抛出可读的错误。"""
+    return fetch.parse_feed(fetch._download(url))
+
+
+@harness.tool("mastodon_tag", "读取 Mastodon（开源的类推特社交网络）某个话题标签下的公开短帖，看普通用户随口说的需求与抱怨。标签用英文，不带 #，如 selfhosted、indiehackers、automation、AIagents。",
+              {"tag": {"type": "string"}}, ["tag"])
+def mastodon_tag(tag):
+    tag = "".join(ch for ch in tag if ch.isalnum() or ch == "_")[:40]
+    if not tag:
+        return "标签不能为空"
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(fetch._download(f"https://mastodon.social/tags/{quote(tag)}.rss"))   # 嘟文没有标题，通用 RSS 解析会丢掉，所以单独解析
+    out = []
+    for it in root.iter("item"):
+        link = (it.findtext("link") or "").strip()
+        text = _t(it.findtext("description"), 300)
+        if link and text:
+            out.append({"链接": link, "时间": _d(it.findtext("pubDate")), "内容": text})
+    return out[:12] or "这个标签下没有公开帖子"
+
+
+@harness.tool("devto_articles", "按话题标签读取 DEV（开发者社区）近一周的高反应文章，了解开发者在写什么、遇到什么坑。标签用英文，如 ai、productivity、webdev、startup、sideproject。",
+              {"tag": {"type": "string"}}, ["tag"])
+def devto_articles(tag):
+    tag = "".join(ch for ch in tag if ch.isalnum() or ch == "_")[:30]
+    d = _get(f"https://dev.to/api/articles?tag={quote(tag)}&top=7&per_page=10")
+    return [{"链接": a["url"], "文章编号": a["id"], "标题": _t(a["title"], 160), "反应数": a.get("public_reactions_count"), "评论数": a.get("comments_count"),
+             "摘要": _t(a.get("description"), 220)} for a in d] or "没有结果"
+
+
+@harness.tool("devto_comments", "读取 DEV 某篇文章下的评论，看读者的真实反应与追问。", {"article_id": {"type": "string"}}, ["article_id"])
+def devto_comments(article_id):
+    d = _get(f"https://dev.to/api/comments?a_id={int(article_id)}")
+    return [{"链接": f"https://dev.to/{c['user']['username']}/comment/{c['id_code']}", "内容": _t(c.get("body_html"), 380)} for c in d[:10]] or "这篇文章还没有评论"
+
+
+@harness.tool("producthunt_launches", "查看 Product Hunt 最近发布的新产品（可用关键词过滤），了解「已经有人做出了什么」，判断需求是否已被满足、竞品是谁。",
+              {"query": {"type": "string", "description": "过滤关键词，英文，可空"}}, [])
+def producthunt_launches(query=""):
+    items = _feed("https://www.producthunt.com/feed")
+    words = [w for w in (query or "").lower().split() if w]
+    hit = [i for i in items if all(w in (i["title"] + " " + i["summary"]).lower() for w in words)]
+    return [{"链接": i["url"], "产品": _t(i["title"], 80), "简介": _t(i["summary"], 200), "时间": _d(i.get("published"))} for i in hit[:10]] or "最近的发布里没有匹配的"

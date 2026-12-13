@@ -40,6 +40,10 @@ SOURCES = [
     {"name": "Hacker News", "url": "https://hnrss.org/newest?q=AI+OR+LLM+OR+GPT+OR+Claude&points=50", "type": "community", "filter": True},
     {"name": "Simon Willison", "url": "https://simonwillison.net/atom/everything/", "type": "community", "filter": True},
     {"name": "arXiv cs.AI", "url": "https://rss.arxiv.org/rss/cs.AI", "type": "research"},
+    # 面向「人们在做什么、缺什么」的信源：新品发布与开发者社区
+    {"name": "Product Hunt", "url": "https://www.producthunt.com/feed", "type": "community", "filter": True},
+    {"name": "Lobsters", "url": "https://lobste.rs/rss", "type": "community", "filter": True},
+    {"name": "少数派", "url": "https://sspai.com/feed", "type": "media", "lang": "zh", "filter": True},
 ]
 
 SOURCE_WEIGHT = {"official": 3.0, "media": 2.0, "community": 1.6, "research": 1.2}

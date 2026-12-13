@@ -9,7 +9,7 @@ import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import backup, config, dailylog, demand_track, demands, exporters, flows, harness, matrix, report, trials, validation, weekly
+from . import backup, config, dailylog, demand_track, demands, exporters, flows, harness, matrix, report, todos, trials, validation, weekly
 
 _state = {"running": False, "log": [], "error": None}
 _lock = threading.Lock()
@@ -38,11 +38,20 @@ def _run_job(jid, kind, body):
     try:
         if kind == "research":
             job["result"] = demands.research(body.get("topic"), step)
+        elif kind == "clues":
+            job["result"] = demands.import_clues(body.get("clues"), step)
         elif kind == "track":
             ids = [body["id"]] if body.get("id") else None
             job["result"] = demand_track.run(ids, on_step=step)
         elif kind == "demand_flow":
             job["result"] = flows.draft_from_demand(body.get("id"), step)
+        elif kind == "flow_draft":
+            job["result"] = flows.draft(body.get("seed") or {}, step)
+        elif kind == "flow_review":
+            r = flows.review(body.get("id"), step)
+            if r is None:
+                raise RuntimeError("没有这条生产流")
+            job["result"] = r
         else:
             raise RuntimeError("未知任务类型")
         job["status"] = "done"
@@ -90,12 +99,28 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        try:
-            return json.loads(self.rfile.read(n) or b"{}")
-        except Exception:  # noqa: BLE001
+        raw = self.rfile.read(n) if n else b""
+        if not raw.strip():
             return {}
+        try:
+            obj = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            raise ValueError("请求内容不是有效的 JSON") from None
+        if not isinstance(obj, dict):
+            raise ValueError("请求内容必须是一个 JSON 对象")
+        return obj
+
+    def _safe(self, fn):
+        """数据校验失败（缺必填项、引用了不存在的对象）统一回 400 和一句中文原因，而不是让连接断掉。"""
+        try:
+            return fn()
+        except ValueError as exc:
+            return self._json({"error": str(exc)[:200]}, 400)
 
     def do_PUT(self):  # noqa: N802
+        return self._safe(self._put)
+
+    def _put(self):
         m = re.match(r"^/api/demands/(D-\d+)$", urlparse(self.path).path)
         if m:
             d = demands.update(m.group(1), self._body())
@@ -173,6 +198,8 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         if path == "/api/weekly":
             return self._json(weekly.build(period="month" if parse_qs(urlparse(self.path).query).get("period") == ["month"] else "week"))
+        if path == "/api/todos":
+            return self._json({"items": todos.build()})
         if path == "/api/matrix":
             return self._json(matrix.build())
         if path == "/api/harness":
@@ -207,6 +234,9 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):  # noqa: N802
+        return self._safe(self._post)
+
+    def _post(self):
         path = urlparse(self.path).path
         if path == "/api/demands":
             return self._json(demands.create(self._body()), 201)

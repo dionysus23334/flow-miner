@@ -200,6 +200,27 @@ def _v_research(out, payload, tr=None):
     return errs[:5], []
 
 
+def _v_clues(out, payload, tr=None):
+    """线索整理：来源链接只能是使用者给的（没有就留空），摘录必须逐字出现在线索原文里。"""
+    given = {c["url"].rstrip("/.,") for c in payload["clues"] if c["url"]}
+    corpus, errs = harness.norm_text(" ".join(c["text"] for c in payload["clues"])), []
+    for d in out["demands"]:
+        verified = 0
+        for src in d["sources"]:
+            u = src["url"].strip().rstrip("/.,")
+            if u and u not in given:
+                errs.append(f"来源链接 {src['url'][:60]} 不是线索里给的链接，请清空 url（不要编造）")
+            q = src["quote"].strip()
+            if q:
+                if harness.norm_text(q) in corpus:
+                    verified += 1
+                else:
+                    errs.append(f"「{d['title'][:18]}」的摘录不是线索原文：「{q[:30]}…」，必须逐字复制，拿不准就留空")
+        if d["strength"] == "强" and (not verified or d["willingness"].strip() in ("", "无")):
+            errs.append(f"「{d['title'][:18]}」标为强，需要一条逐字核对的原文摘录和付费意愿证据，否则请降为中或弱")
+    return errs[:5], []
+
+
 # =============== 任务 ===============
 
 TRANSLATE = {
@@ -277,11 +298,11 @@ FLOW_REVIEW = {
 
 
 RESEARCH = {
-    "name": "research_demands", "agent": "researcher", "max_tokens": 5000, "max_steps": 10,
-    "tools": ["hn_search", "hn_thread", "github_issues", "se_search", "v2ex_topics", "v2ex_thread", "read_page", "search_platform", "list_demands"],
+    "name": "research_demands", "agent": "researcher", "max_tokens": 5000, "max_steps": 12,
+    "tools": ["hn_search", "hn_thread", "github_issues", "se_search", "v2ex_topics", "v2ex_thread", "mastodon_tag", "devto_articles", "devto_comments", "producthunt_launches", "read_page", "search_platform", "list_demands"],
     "system": "任务：围绕给定主题，到真实的社区里看帖子，挖掘市场需求——大家遇到了什么问题、现在怎么解决、哪里不满意、有没有人愿意为此付费。\n"
               "做法：\n"
-              "1. 先用 3 到 6 次搜索，从不同角度查看 Hacker News 的帖子与评论、GitHub Issues、Stack Exchange、V2EX；关键词中英文都可以用，"
+              "1. 先用 3 到 6 次搜索，从不同角度查看 Hacker News 的帖子与评论（含 Ask HN 求助帖）、GitHub Issues、Stack Exchange、V2EX、Mastodon 话题标签、DEV 文章评论；需要判断「是不是已经有人做了」时用 producthunt_launches 看新品；关键词中英文都可以用，"
               "多找抱怨、求助、「有没有工具能…」「我愿意付费」「现在只能手动…」「I wish」「alternative to」这类句子；\n"
               "2. 对最有价值的 2 到 4 个帖子，用 hn_thread / v2ex_thread 读完整讨论，弄清具体场景与现有解决办法；\n"
               "3. 归纳出 2 到 5 条需求。每条需求必须有 1 到 4 个真实来源，链接必须是你用工具实际读到的链接；每条至少一个来源要附 quote——"
@@ -292,7 +313,7 @@ RESEARCH = {
               "输出 JSON：{\"summary\":\"调研概述，说清看了哪些地方、总体发现，不超过 140 字\",\"demands\":[{\"title\":\"一句话需求，不超过 30 字\",\"who\":\"谁、在什么场景\","
               "\"problem\":\"遇到了什么问题\",\"how_solved_today\":\"现在怎么解决，哪里不满意\",\"payer\":\"谁会付钱，不清楚写空\",\"willingness\":\"付费意愿证据，没有就写「无」\","
               "\"scale\":\"规模或出现频次的线索\",\"gap\":\"现有方案的缺口\",\"ai_approach\":\"\",\"strength\":\"强|中|弱\","
-              "\"sources\":[{\"title\":\"帖子标题\",\"url\":\"\",\"platform\":\"Hacker News|GitHub|Stack Exchange|V2EX\",\"quote\":\"逐字摘录或留空\"}],\"tags\":[\"\"]}]}",
+              "\"sources\":[{\"title\":\"帖子标题\",\"url\":\"\",\"platform\":\"Hacker News|GitHub|Stack Exchange|V2EX|Mastodon|DEV|Product Hunt\",\"quote\":\"逐字摘录或留空\"}],\"tags\":[\"\"]}]}",
     "prompt": lambda p: json.dumps(p, ensure_ascii=False),
     "schema": {"summary": "str", "demands": ("list", {
         "title": "str", "who": "str", "problem": "str", "how_solved_today": "str", "payer": "txt", "willingness": "txt", "scale": "txt", "gap": "str",
@@ -422,6 +443,43 @@ def analyse_repos(repos, chunk=10):
     return res
 
 
+CLUES = dict(RESEARCH, name="extract_clues", tools=[], max_steps=2, max_tokens=4500, validators=[_v_clues])
+CLUES["system"] = (
+    "任务：下面的 clues 是使用者亲手从 X（推特）、小红书、微信群、访谈等地方复制进来的真实帖子、评论或对话，请把其中暴露出的市场需求整理出来。\n"
+    "规则：\n"
+    "1. 只能依据 clues 里的原文，不得补充 clues 之外的事实、数字或来源；一条线索里没有明确需求就不要硬凑，demands 可以为空；\n"
+    "2. 每条需求的 sources 只能来自 clues：title 用该线索的头一句话概括，platform 用线索给的平台名，url 只能用线索自带的链接，没有就留空，不要自己编；\n"
+    "3. 每条来源的 quote 必须从该线索 text 里逐字复制（不超过 80 字，不得改写、翻译或拼接，拿不准就留空）；\n"
+    "4. strength 的标准：强＝有明确付费主体，且线索里出现付费意愿或已存在收费替代品；中＝问题清楚但缺少付费证据；弱＝偶发抱怨。单条线索最多只能到「中」；\n"
+    "5. ai_approach 写「技术或智能体怎么满足它」的推测，要具体；\n"
+    "6. 不要重复 existing 里已有的需求；广告、纯情绪宣泄不算需求。\n"
+    "输出 JSON：{\"summary\":\"整理概述，说清看了几条线索、得到几条需求，不超过 120 字\",\"demands\":[{\"title\":\"一句话需求，不超过 30 字\",\"who\":\"谁、在什么场景\","
+    "\"problem\":\"遇到了什么问题\",\"how_solved_today\":\"现在怎么解决，哪里不满意\",\"payer\":\"谁会付钱，不清楚写空\",\"willingness\":\"付费意愿证据，没有就写「无」\","
+    "\"scale\":\"规模或出现频次的线索\",\"gap\":\"现有方案的缺口\",\"ai_approach\":\"\",\"strength\":\"强|中|弱\","
+    "\"sources\":[{\"title\":\"\",\"url\":\"\",\"platform\":\"\",\"quote\":\"逐字摘录或留空\"}],\"tags\":[\"\"]}]}")
+CLUES["schema"] = dict(RESEARCH["schema"], demands=("list", RESEARCH["schema"]["demands"][1], 0, 6))
+
+
+def extract_clues(clues, existing, on_step=None):
+    out, tr = harness.run(CLUES, {"clues": clues, "existing": existing}, on_step)
+    corpus = harness.norm_text(" ".join(c["text"] for c in clues))
+    given = {c["url"] for c in clues if c["url"]}
+    texts = [(harness.norm_text(c["text"]), c) for c in clues]
+    for d in out["demands"]:
+        for src in d["sources"]:
+            q = harness.norm_text(src["quote"]) if src["quote"].strip() else ""
+            src["verified"] = bool(q) and q in corpus
+            # 平台和链接以「摘录出自哪条线索」为准，不信模型自己填的，避免把 A 线索的链接挂到 B 需求上
+            hit = next((c for t, c in texts if q and q in t), None)
+            if hit:
+                src["platform"], src["url"] = hit["platform"], hit["url"]
+            elif len(clues) == 1:
+                src["platform"], src["url"] = clues[0]["platform"], clues[0]["url"]
+            else:
+                src["url"] = ""      # 没有摘录就无法确定出自哪条线索，宁可不挂链接
+    return out, {"tools": [], "repairs": max(0, tr["attempts"] - 1), "tokens": tr["tokens"], "ms": tr["ms"]}
+
+
 def research_demands(topic, existing, on_step=None):
     out, tr = harness.run(RESEARCH, {"topic": topic, "existing": existing}, on_step)
     corpus = tr.get("_corpus", "")
@@ -453,14 +511,14 @@ def demand_flow(clue, on_step=None):
     return out
 
 
-def draft_flow(clue):
-    out, tr = harness.run(FLOW_DRAFT, {"clue": clue})
+def draft_flow(clue, on_step=None):
+    out, tr = harness.run(FLOW_DRAFT, {"clue": clue}, on_step)
     out["_trace"] = {"tools": [c["name"] for c in tr["tool_calls"]], "repairs": max(0, tr["attempts"] - 1), "critic_changes": (tr.get("critic") or {}).get("changes", [])}
     return out
 
 
-def review_flow(flow):
+def review_flow(flow, on_step=None):
     keep = {k: flow[k] for k in flow if k not in ("eval", "created_at", "updated_at", "source", "draft")}
-    out, tr = harness.run(FLOW_REVIEW, {"flow": keep})
+    out, tr = harness.run(FLOW_REVIEW, {"flow": keep}, on_step)
     out["_trace"] = {"tools": [c["name"] for c in tr["tool_calls"]], "repairs": max(0, tr["attempts"] - 1)}
     return out
